@@ -34,6 +34,8 @@ import { DocumentWorkspaceType } from '../generated/prisma/client.js';
 
 import { ShareDocumentDto } from './dto/share-document.dto.js';
 
+import { MarkObsoleteDto } from './dto/mark-obsolete.dto.js';
+
 @Controller('documents')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class DocumentsController {
@@ -161,12 +163,14 @@ export class DocumentsController {
       };
     },
     @Query('workspaceType') workspaceType?: DocumentWorkspaceType | 'ALL',
+    @Query('departmentId') departmentId?: string,
   ) {
     return this.documentsService.findAll(
       page,
       limit,
       req.user.id,
       workspaceType,
+      departmentId,
     );
   }
 
@@ -203,10 +207,11 @@ export class DocumentsController {
   // =====================================================
 
   // POST /documents/:id/shares
-  @Post(':id/shares')
+  @Post(':id/versions/:versionId/shares')
   @RequirePermissions('document.read')
   shareWithUsers(
     @Param('id') id: string,
+    @Param('versionId') versionId: string,
     @Body() dto: ShareDocumentDto,
     @Req()
     req: Request & {
@@ -215,7 +220,12 @@ export class DocumentsController {
       };
     },
   ) {
-    return this.documentsService.shareWithUsers(id, dto, req.user.id);
+    return this.documentsService.shareWithUsers(
+      id,
+      versionId,
+      dto,
+      req.user.id,
+    );
   }
 
   // =====================================================
@@ -243,10 +253,11 @@ export class DocumentsController {
   }
 
   // GET /documents/:id/shares
-  @Get(':id/shares')
+  @Get(':id/versions/:versionId/shares')
   @RequirePermissions('document.read')
   getDocumentShares(
     @Param('id') id: string,
+    @Param('versionId') versionId: string,
     @Req()
     req: Request & {
       user: {
@@ -254,15 +265,16 @@ export class DocumentsController {
       };
     },
   ) {
-    return this.documentsService.getDocumentShares(id, req.user.id);
+    return this.documentsService.getDocumentShares(id, versionId, req.user.id);
   }
 
   // DELETE /documents/:id/shares/:userId
-  @Delete(':id/shares/:userId')
+  @Delete(':id/versions/:versionId/shares/:userId')
   @RequirePermissions('document.read')
   revokeUserShare(
     @Param('id') id: string,
     @Param('userId') recipientId: string,
+    @Param('versionId') versionId: string,
     @Req()
     req: Request & {
       user: {
@@ -270,7 +282,12 @@ export class DocumentsController {
       };
     },
   ) {
-    return this.documentsService.revokeUserShare(id, recipientId, req.user.id);
+    return this.documentsService.revokeUserShare(
+      id,
+      versionId,
+      recipientId,
+      req.user.id,
+    );
   }
 
   // =====================================================
@@ -278,10 +295,11 @@ export class DocumentsController {
   // =====================================================
 
   // POST /documents/:id/share-all
-  @Post(':id/share-all')
+  @Post(':id/versions/:versionId/share-all')
   @RequirePermissions('document.read')
   shareAll(
     @Param('id') id: string,
+    @Param('versionId') versionId: string,
     @Req()
     req: Request & {
       user: {
@@ -289,7 +307,7 @@ export class DocumentsController {
       };
     },
   ) {
-    return this.documentsService.shareAll(id, req.user.id);
+    return this.documentsService.shareAll(id, versionId, req.user.id);
   }
 
   // =====================================================
@@ -297,10 +315,11 @@ export class DocumentsController {
   // =====================================================
 
   // DELETE /documents/:id/share-all
-  @Delete(':id/share-all')
+  @Delete(':id/versions/:versionId/share-all')
   @RequirePermissions('document.read')
   unshareAll(
     @Param('id') id: string,
+    @Param('versionId') versionId:string,
     @Req()
     req: Request & {
       user: {
@@ -308,7 +327,7 @@ export class DocumentsController {
       };
     },
   ) {
-    return this.documentsService.unshareAll(id, req.user.id);
+    return this.documentsService.unshareAll(id, versionId, req.user.id);
   }
 
   // =====================================================
@@ -369,6 +388,52 @@ export class DocumentsController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
     return res.sendFile(file.filePath);
+  }
+
+  // MARK DOCUMENT VERSION AS OBSOLETE
+  // POST /documents/:id/versions/:versionId/obsolete
+  // =====================================================
+  @Post(':id/versions/:versionId/obsolete')
+  @RequirePermissions('document.read')
+  markObsolete(
+    @Param('id') id: string,
+    @Param('versionId') versionId: string,
+    @Body() dto: MarkObsoleteDto,
+    @Req()
+    req: Request & {
+      user: {
+        id: string;
+      };
+    },
+  ) {
+    return this.documentsService.markObsolete(id, versionId, dto, req.user.id);
+  }
+
+  // =====================================================
+  // GET OBSOLETE DOCUMENTS
+  // GET /documents/obsolete
+  // =====================================================
+  @Get('obsolete')
+  @RequirePermissions('document.read')
+  findObsoleteDocuments(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe)
+    page: number,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe)
+    limit: number,
+    @Query('search') search: string,
+    @Req()
+    req: Request & {
+      user: {
+        id: string;
+      };
+    },
+  ) {
+    return this.documentsService.findObsoleteDocuments(
+      page,
+      limit,
+      search ?? '',
+      req.user.id,
+    );
   }
 
   // =====================================================

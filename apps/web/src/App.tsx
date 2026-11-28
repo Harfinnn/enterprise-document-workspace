@@ -162,6 +162,26 @@ function App() {
   const [resendCountdown, setResendCountdown] = useState(0);
 
   useEffect(() => {
+    const handleSessionExpired = () => {
+      sessionStorage.removeItem("edw_access_token");
+      sessionStorage.removeItem("edw_refresh_token");
+      sessionStorage.removeItem("edw_user");
+
+      setDashboardUser(null);
+      setMustChangePassword(false);
+      setPassword("");
+      setSuccess("");
+      setError("Sesi Anda telah berakhir. Silakan login kembali.");
+    };
+
+    window.addEventListener("edw:session-expired", handleSessionExpired);
+
+    return () => {
+      window.removeEventListener("edw:session-expired", handleSessionExpired);
+    };
+  }, []);
+
+  useEffect(() => {
     if (resendCountdown <= 0) return;
 
     const timer = window.setTimeout(() => {
@@ -200,18 +220,6 @@ function App() {
       sessionStorage.setItem("edw_access_token", data.accessToken);
       sessionStorage.setItem("edw_refresh_token", data.refreshToken);
 
-      const profileResponse = await axios.get(`${API_URL}/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${data.accessToken}`,
-        },
-      });
-
-      const completeUser = profileResponse.data.user;
-
-      sessionStorage.setItem("edw_user", JSON.stringify(completeUser));
-      setDashboardUser(completeUser);
-      setMustChangePassword(completeUser.mustChangePassword);
-
       if (rememberMe) {
         localStorage.setItem("edw_remembered_email", normalizedEmail);
       } else {
@@ -219,6 +227,32 @@ function App() {
       }
 
       setPassword("");
+
+      if (data.user.mustChangePassword) {
+        // Akun baru: langsung arahkan ke halaman ganti password
+        const firstLoginUser = {
+          ...data.user,
+          permissions: data.user.permissions ?? [],
+        };
+
+        sessionStorage.setItem("edw_user", JSON.stringify(firstLoginUser));
+        setDashboardUser(firstLoginUser);
+        setMustChangePassword(true);
+      } else {
+        // Akun normal: ambil profil lengkap beserta permission
+        const profileResponse = await axios.get(`${API_URL}/auth/me`, {
+          headers: {
+            Authorization: `Bearer ${data.accessToken}`,
+          },
+        });
+
+        const completeUser = profileResponse.data.user;
+
+        sessionStorage.setItem("edw_user", JSON.stringify(completeUser));
+        setDashboardUser(completeUser);
+        setMustChangePassword(false);
+      }
+
       setSuccess(`Selamat datang, ${data.user.fullName}. Login berhasil.`);
     } catch (err) {
       if (axios.isAxiosError(err)) {

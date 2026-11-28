@@ -26,6 +26,10 @@ import { DashboardModule } from './dashboard/dashboard.module.js';
 
 import { DocumentsModule } from './documents/documents.module.js';
 
+import { DepartmentsModule } from './departments/departments.module.js';
+
+import { DocumentTypesModule } from './documents-type/document-types.module.js';
+
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -53,11 +57,13 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     DocumentsModule,
     AuthorizationModule,
     AccessControlModule,
+    UsersModule,
+    DepartmentsModule,
+    DashboardModule,
+    DocumentTypesModule,
   ],
 
-  controllers: [
-    AppController,
-  ],
+  controllers: [AppController],
 
   providers: [
     AppService,

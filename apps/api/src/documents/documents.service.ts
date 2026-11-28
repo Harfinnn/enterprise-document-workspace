@@ -16,12 +16,22 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { DocumentWorkspaceType } from '../generated/prisma/client.js';
+import {
+  DocumentWorkspaceType,
+  DocumentStatus,
+} from '../generated/prisma/client.js';
 import { ShareDocumentDto } from './dto/share-document.dto.js';
+
+import { AuditLogService } from '../audit/audit-log.service.js';
+
+import { MarkObsoleteDto } from './dto/mark-obsolete.dto.js';
 
 @Injectable()
 export class DocumentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogService: AuditLogService,
+  ) {}
 
   // =====================================================
   // VALIDATE UPLOAD FILE
@@ -295,6 +305,7 @@ export class DocumentsService {
 
             versions: {
               create: {
+                isOriginal: true,
                 majorVersion: 1,
                 minorVersion: 0,
                 originalFileName: file.originalname,
@@ -380,12 +391,19 @@ export class DocumentsService {
           ownerId: true,
           workspaceType: true,
           departmentId: true,
+          status: true,
         },
       }),
     ]);
 
     if (!user || !user.isActive || !document) {
       throw new NotFoundException('Dokumen tidak ditemukan.');
+    }
+
+    if (document.status === DocumentStatus.OBSOLETE) {
+      throw new BadRequestException(
+        'Dokumen Obsolete tidak dapat menerima revisi baru.',
+      );
     }
 
     const roleCodes = user.userRoles.map((userRole) => userRole.role.code);
@@ -552,11 +570,20 @@ export class DocumentsService {
         storageKey: true,
         mimeType: true,
         fileSize: true,
+        document: {
+          select: {
+            status: true,
+          },
+        },
       },
     });
 
     if (!version) {
       throw new NotFoundException('Versi dokumen tidak ditemukan.');
+    }
+
+    if (version.document.status === DocumentStatus.OBSOLETE) {
+      throw new BadRequestException('Dokumen Obsolete tidak dapat diunduh.');
     }
 
     const storageRoot = resolve(process.cwd(), 'storage');
@@ -584,6 +611,7 @@ export class DocumentsService {
     userId: string,
     workspaceType:
       DocumentWorkspaceType | 'ALL' = DocumentWorkspaceType.PERSONAL,
+    departmentId?: string,
   ) {
     const skip = (page - 1) * limit;
 
@@ -643,6 +671,8 @@ export class DocumentsService {
       workspaceType === 'ALL'
         ? {
             deletedAt: null,
+            status: { not: DocumentStatus.OBSOLETE },
+            ...(departmentId ? { departmentId } : {}),
             OR: [
               // Dokumen personal milik sendiri
               {
@@ -680,6 +710,8 @@ export class DocumentsService {
           }
         : {
             deletedAt: null,
+            status: { not: DocumentStatus.OBSOLETE },
+            ...(departmentId ? { departmentId } : {}),
             workspaceType,
             ...(workspaceType === DocumentWorkspaceType.PERSONAL
               ? { ownerId: userId }
@@ -830,6 +862,7 @@ export class DocumentsService {
         select: {
           id: true,
           ownerId: true,
+          status: true,
         },
       }),
     ]);
@@ -840,6 +873,12 @@ export class DocumentsService {
 
     if (!document) {
       throw new NotFoundException('Dokumen tidak ditemukan.');
+    }
+
+    if (document.status === DocumentStatus.OBSOLETE) {
+      throw new BadRequestException(
+        'Pengaturan Share tidak dapat diubah untuk dokumen Obsolete.',
+      );
     }
 
     const roleCodes = actor.userRoles.map((userRole) => userRole.role.code);
@@ -862,10 +901,32 @@ export class DocumentsService {
 
   async shareWithUsers(
     documentId: string,
+    versionId: string,
     dto: ShareDocumentDto,
     userId: string,
   ) {
     await this.assertCanManageDocumentShares(documentId, userId);
+
+    const version = await this.prisma.documentVersion.findFirst({
+      where: {
+        id: versionId,
+        documentId,
+      },
+      select: {
+        id: true,
+        isObsolete: true,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundException('File atau revisi tidak ditemukan.');
+    }
+
+    if (version.isObsolete) {
+      throw new BadRequestException(
+        'File atau revisi yang sudah Obsolete tidak dapat dibagikan.',
+      );
+    }
 
     if (dto.userIds.includes(userId)) {
       throw new BadRequestException(
@@ -909,6 +970,7 @@ export class DocumentsService {
       const existingShares = await tx.documentShare.findMany({
         where: {
           documentId,
+          documentVersionId: versionId,
           sharedWithUserId: { in: dto.userIds },
           revokedAt: null,
         },
@@ -927,6 +989,7 @@ export class DocumentsService {
         await tx.documentShare.createMany({
           data: newUserIds.map((recipientId) => ({
             documentId,
+            documentVersionId: versionId,
             sharedWithUserId: recipientId,
             sharedByUserId: userId,
           })),
@@ -936,6 +999,7 @@ export class DocumentsService {
       const shares = await tx.documentShare.findMany({
         where: {
           documentId,
+          documentVersionId: versionId,
           revokedAt: null,
         },
         orderBy: {
@@ -1039,12 +1103,31 @@ export class DocumentsService {
     };
   }
 
-  async getDocumentShares(documentId: string, userId: string) {
+  async getDocumentShares(
+    documentId: string,
+    versionId: string,
+    userId: string,
+  ) {
     await this.assertCanManageDocumentShares(documentId, userId);
+
+    const version = await this.prisma.documentVersion.findFirst({
+      where: {
+        id: versionId,
+        documentId,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundException('File atau revisi tidak ditemukan.');
+    }
 
     const shares = await this.prisma.documentShare.findMany({
       where: {
         documentId,
+        documentVersionId: versionId,
         revokedAt: null,
       },
       orderBy: {
@@ -1075,14 +1158,30 @@ export class DocumentsService {
 
   async revokeUserShare(
     documentId: string,
+    versionId: string,
     recipientId: string,
     userId: string,
   ) {
     await this.assertCanManageDocumentShares(documentId, userId);
 
+    const version = await this.prisma.documentVersion.findFirst({
+      where: {
+        id: versionId,
+        documentId,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundException('File atau revisi tidak ditemukan.');
+    }
+
     const result = await this.prisma.documentShare.updateMany({
       where: {
         documentId,
+        documentVersionId: versionId,
         sharedWithUserId: recipientId,
         revokedAt: null,
       },
@@ -1098,7 +1197,7 @@ export class DocumentsService {
     }
 
     return {
-      message: 'Akses dokumen berhasil dicabut.',
+      message: 'Akses file atau revisi berhasil dicabut.',
     };
   }
 
@@ -1175,7 +1274,7 @@ export class DocumentsService {
     return document;
   }
 
-  async shareAll(documentId: string, userId: string) {
+  async shareAll(documentId: string, versionId: string, userId: string) {
     const actor = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -1209,7 +1308,6 @@ export class DocumentsService {
       },
       select: {
         id: true,
-        sharedToAllAt: true,
       },
     });
 
@@ -1217,21 +1315,46 @@ export class DocumentsService {
       throw new NotFoundException('Dokumen tidak ditemukan.');
     }
 
-    if (document.sharedToAllAt) {
+    const version = await this.prisma.documentVersion.findFirst({
+      where: {
+        id: versionId,
+        documentId,
+      },
+      select: {
+        id: true,
+        isObsolete: true,
+        sharedToAllAt: true,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundException('File atau revisi tidak ditemukan.');
+    }
+
+    if (version.isObsolete) {
       throw new BadRequestException(
-        'Dokumen sudah dipublikasikan ke All Documents.',
+        'File atau revisi Obsolete tidak dapat dipublikasikan ke All Documents.',
       );
     }
 
-    const updatedDocument = await this.prisma.document.update({
-      where: { id: documentId },
+    if (version.sharedToAllAt) {
+      throw new BadRequestException(
+        'File atau revisi sudah dipublikasikan ke All Documents.',
+      );
+    }
+
+    const updatedVersion = await this.prisma.documentVersion.update({
+      where: { id: versionId },
       data: {
         sharedToAllAt: new Date(),
         sharedToAllById: userId,
       },
       select: {
         id: true,
-        title: true,
+        documentId: true,
+        majorVersion: true,
+        minorVersion: true,
+        isOriginal: true,
         sharedToAllAt: true,
         sharedToAllById: true,
       },
@@ -1239,11 +1362,11 @@ export class DocumentsService {
 
     return {
       message: 'Dokumen berhasil dipublikasikan ke All Documents.',
-      data: updatedDocument,
+      data: updatedVersion,
     };
   }
 
-  async unshareAll(documentId: string, userId: string) {
+  async unshareAll(documentId: string, versionId: string, userId: string) {
     const actor = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -1270,10 +1393,46 @@ export class DocumentsService {
       );
     }
 
-    const result = await this.prisma.document.updateMany({
+    const document = await this.prisma.document.findFirst({
       where: {
         id: documentId,
         deletedAt: null,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!document) {
+      throw new NotFoundException('Dokumen tidak ditemukan.');
+    }
+
+    const version = await this.prisma.documentVersion.findFirst({
+      where: {
+        id: versionId,
+        documentId,
+      },
+      select: {
+        id: true,
+        isObsolete: true,
+        sharedToAllAt: true,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundException('File atau revisi tidak ditemukan.');
+    }
+
+    if (version.isObsolete) {
+      throw new BadRequestException(
+        'File atau revisi Obsolete tidak dapat diubah pengaturan Share All-nya.',
+      );
+    }
+
+    const result = await this.prisma.documentVersion.updateMany({
+      where: {
+        id: versionId,
+        documentId,
         sharedToAllAt: { not: null },
       },
       data: {
@@ -1284,12 +1443,12 @@ export class DocumentsService {
 
     if (result.count === 0) {
       throw new NotFoundException(
-        'Dokumen tidak ditemukan atau belum dipublikasikan.',
+        'File atau revisi belum dipublikasikan ke All Documents.',
       );
     }
-
     return {
-      message: 'Publikasi dokumen dari All Documents berhasil dicabut.',
+      message:
+        'Publikasi file atau revisi dari All Documents berhasil dicabut.',
     };
   }
 
@@ -1331,6 +1490,8 @@ export class DocumentsService {
             id: true,
             majorVersion: true,
             minorVersion: true,
+            isOriginal: true,
+            isObsolete: true,
             originalFileName: true,
             mimeType: true,
             fileSize: true,
@@ -1358,5 +1519,292 @@ export class DocumentsService {
         typeof value === 'bigint' ? value.toString() : value,
       ),
     );
+  }
+
+  async findObsoleteDocuments(
+    page = 1,
+    limit = 10,
+    search = '',
+    userId: string,
+  ) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        userRoles: {
+          select: {
+            role: {
+              select: { code: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!actor || !actor.isActive) {
+      throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
+    }
+
+    const isDocumentControl = actor.userRoles.some(
+      ({ role }) => role.code === 'DOCUMENT_CONTROL',
+    );
+
+    if (!isDocumentControl) {
+      throw new ForbiddenException(
+        'Hanya Document Control yang dapat mengakses daftar dokumen Obsolete.',
+      );
+    }
+
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const skip = (safePage - 1) * safeLimit;
+    const keyword = search.trim();
+
+    const where = {
+      isObsolete: true,
+      document: {
+        is: {
+          deletedAt: null,
+          ...(keyword
+            ? {
+                OR: [
+                  {
+                    documentNumber: {
+                      contains: keyword,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                  {
+                    title: {
+                      contains: keyword,
+                      mode: 'insensitive' as const,
+                    },
+                  },
+                  {
+                    versions: {
+                      some: {
+                        originalFileName: {
+                          contains: keyword,
+                          mode: 'insensitive' as const,
+                        },
+                      },
+                    },
+                  },
+                ],
+              }
+            : {}),
+        },
+      },
+    };
+
+    const [versions, total] = await Promise.all([
+      this.prisma.documentVersion.findMany({
+        where,
+        skip,
+        take: safeLimit,
+        orderBy: {
+          obsoleteAt: 'desc',
+        },
+        select: {
+          id: true,
+          majorVersion: true,
+          minorVersion: true,
+          originalFileName: true,
+          isOriginal: true,
+          isObsolete: true,
+          obsoleteAt: true,
+          obsoleteReason: true,
+          obsoletedBy: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+          document: {
+            select: {
+              id: true,
+              documentNumber: true,
+              title: true,
+              department: true,
+              owner: {
+                select: {
+                  id: true,
+                  fullName: true,
+                },
+              },
+              documentType: true,
+            },
+          },
+        },
+      }),
+      this.prisma.documentVersion.count({ where }),
+    ]);
+
+    return {
+      data: versions,
+      meta: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit),
+      },
+    };
+  }
+
+  async markObsolete(
+    documentId: string,
+    versionId: string,
+    dto: MarkObsoleteDto,
+    userId: string,
+  ) {
+    // Validasi pengguna dan role
+    const actor = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        isActive: true,
+        userRoles: {
+          select: {
+            role: {
+              select: { code: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!actor || !actor.isActive) {
+      throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
+    }
+
+    const isDocumentControl = actor.userRoles.some(
+      ({ role }) => role.code === 'DOCUMENT_CONTROL',
+    );
+
+    if (!isDocumentControl) {
+      throw new ForbiddenException(
+        'Hanya Document Control yang dapat menetapkan dokumen menjadi Obsolete.',
+      );
+    }
+
+    const document = await this.prisma.document.findFirst({
+      where: {
+        id: documentId,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        documentNumber: true,
+        title: true,
+        status: true,
+      },
+    });
+
+    if (!document) {
+      throw new NotFoundException('Dokumen tidak ditemukan.');
+    }
+
+    const version = await this.prisma.documentVersion.findFirst({
+      where: {
+        id: versionId,
+        documentId,
+      },
+      select: {
+        id: true,
+        isOriginal: true,
+        isObsolete: true,
+        majorVersion: true,
+        minorVersion: true,
+        originalFileName: true,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundException('File dokumen tidak ditemukan.');
+    }
+
+    if (version.isObsolete) {
+      throw new BadRequestException('File ini sudah berstatus Obsolete.');
+    }
+
+    const reason = dto.reason.trim();
+
+    if (!reason) {
+      throw new BadRequestException('Alasan Obsolete wajib diisi.');
+    }
+
+    const obsoleteAt = new Date();
+
+    const updatedVersions = await this.prisma.$transaction(async (tx) => {
+      if (version.isOriginal) {
+        // Original File Obsolete:
+        // seluruh revision dalam Master Document ikut Obsolete.
+        await tx.documentVersion.updateMany({
+          where: {
+            documentId,
+          },
+          data: {
+            isObsolete: true,
+            obsoleteAt,
+            obsoleteReason: reason,
+            obsoletedById: userId,
+          },
+        });
+      } else {
+        // Revision Obsolete:
+        // hanya revision yang dipilih yang berubah.
+        await tx.documentVersion.update({
+          where: {
+            id: versionId,
+          },
+          data: {
+            isObsolete: true,
+            obsoleteAt,
+            obsoleteReason: reason,
+            obsoletedById: userId,
+          },
+        });
+      }
+
+      return tx.documentVersion.findMany({
+        where: {
+          documentId,
+          ...(version.isOriginal ? {} : { id: versionId }),
+        },
+        select: {
+          id: true,
+          isOriginal: true,
+          isObsolete: true,
+          obsoleteAt: true,
+          obsoleteReason: true,
+          majorVersion: true,
+          minorVersion: true,
+          originalFileName: true,
+        },
+      });
+    });
+
+    await this.auditLogService.log({
+      actorUserId: userId,
+      action: 'DOCUMENT_VERSION_MARKED_OBSOLETE',
+      entityType: 'DOCUMENT_VERSION',
+      entityId: versionId,
+      metadata: {
+        documentNumber: document.documentNumber,
+        title: document.title,
+        fileName: version.originalFileName,
+        isOriginal: version.isOriginal,
+        affectedVersions: updatedVersions.length,
+        reason,
+        obsoleteAt: obsoleteAt.toISOString(),
+      },
+    });
+
+    return {
+      message: version.isOriginal
+        ? 'Original File dan seluruh revision berhasil ditetapkan sebagai Obsolete.'
+        : 'Revision berhasil ditetapkan sebagai Obsolete.',
+      data: updatedVersions,
+    };
   }
 }

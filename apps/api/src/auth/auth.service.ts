@@ -409,6 +409,7 @@ export class AuthService {
         phoneNumberVerifiedAt: true,
         pendingPhoneNumber: true,
         isActive: true,
+        mustChangePassword: true,
         department: {
           select: {
             name: true,
@@ -454,12 +455,13 @@ export class AuthService {
       pendingPhoneNumber: user.pendingPhoneNumber,
 
       isActive: user.isActive,
+      mustChangePassword: user.mustChangePassword,
 
       roles: user.userRoles.map((item) => ({
         code: item.role.code,
         name: item.role.name,
       })),
-      
+
       permissions: [
         ...new Set(
           user.userRoles.flatMap((item) =>

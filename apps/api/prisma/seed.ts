@@ -302,6 +302,25 @@ const permissions: PermissionDefinition[] = [
   },
 
   // =====================================================
+  // DOCUMENT TYPE
+  // =====================================================
+  {
+    code: 'document-type.read',
+    name: 'Melihat tipe dokumen',
+    module: 'DOCUMENT_TYPE',
+  },
+  {
+    code: 'document-type.create',
+    name: 'Membuat tipe dokumen',
+    module: 'DOCUMENT_TYPE',
+  },
+  {
+    code: 'document-type.update',
+    name: 'Memperbarui tipe dokumen',
+    module: 'DOCUMENT_TYPE',
+  },
+
+  // =====================================================
   // CLASSIFICATION
   // =====================================================
   {
@@ -401,6 +420,7 @@ const roles: RoleDefinition[] = [
     description:
       'Administrator teknis EDW yang mengelola pengguna, RBAC, workflow, security, konfigurasi, dan infrastruktur sistem.',
     permissions: [
+      // USER
       'user.read',
       'user.create',
       'user.update',
@@ -411,18 +431,43 @@ const roles: RoleDefinition[] = [
       'user.role.assign',
       'user.password.reset',
 
+      // ACCESS CONTROL
       'role.read',
       'role.create',
       'role.update',
       'role.delete',
       'role.permission.read',
       'role.permission.assign',
-
       'permission.read',
       'permission.create',
       'permission.update',
       'permission.delete',
 
+      // DOCUMENT
+      'document.read',
+      'document.read.all',
+      'document.read.department',
+      'document.read.assigned',
+      'document.create',
+      'document.upload',
+      'document.update',
+      'document.metadata.manage',
+      'document.delete',
+      'document.archive',
+      'document.restore',
+      'document.download',
+      'document.export',
+      'document.share',
+      'document.version.read',
+      'document.version.upload',
+      'document.version.manage',
+
+      // DOCUMENT TYPE
+      'document-type.read',
+      'document-type.create',
+      'document-type.update',
+
+      // WORKFLOW
       'workflow.read',
       'workflow.create',
       'workflow.update',
@@ -430,16 +475,19 @@ const roles: RoleDefinition[] = [
       'workflow.manage',
       'workflow.assign',
 
+      // SIGNATURE
       'signature.verify',
       'signature.config.manage',
       'signature.provider.manage',
 
+      // CLASSIFICATION
       'classification.read',
       'classification.create',
       'classification.update',
       'classification.delete',
       'classification.access.manage',
 
+      // DEPARTMENT
       'department.read',
       'department.create',
       'department.update',
@@ -447,14 +495,17 @@ const roles: RoleDefinition[] = [
       'department.member.manage',
       'department.head.assign',
 
+      // AUDIT
       'audit.read',
       'audit.export',
 
+      // SECURITY
       'security.access.read',
       'security.session.manage',
       'security.policy.read',
       'security.policy.manage',
 
+      // SYSTEM
       'system.config.read',
       'system.config.manage',
       'system.health.read',
@@ -487,6 +538,10 @@ const roles: RoleDefinition[] = [
       'document.version.read',
       'document.version.upload',
       'document.version.manage',
+
+      'document-type.read',
+      'document-type.create',
+      'document-type.update',
 
       'registration.read',
       'registration.create',

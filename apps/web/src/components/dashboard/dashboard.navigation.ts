@@ -17,6 +17,8 @@ import {
   Inbox,
   BookOpen,
   Network,
+  FileCog,
+  FileClock,
 } from "lucide-react";
 
 import type { NavigationItem, WorkspaceRole } from "./dashboard.types";
@@ -64,6 +66,12 @@ const navigation: NavigationItem[] = [
     allowedRoles: ["IT_SUPERADMIN"],
   },
   {
+    label: "Document Types",
+    icon: FileCog,
+    key: "document-types",
+    allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL"],
+  },
+  {
     label: "Audit Log",
     icon: ClipboardList,
     key: "audit",
@@ -101,6 +109,12 @@ const navigation: NavigationItem[] = [
     label: "Document Archive",
     icon: Archive,
     key: "document-archive",
+    allowedRoles: ["DOCUMENT_CONTROL"],
+  },
+  {
+    label: "Obsolete Documents",
+    icon: FileClock,
+    key: "obsolete-documents",
     allowedRoles: ["DOCUMENT_CONTROL"],
   },
 

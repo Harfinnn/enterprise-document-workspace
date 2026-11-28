@@ -11,6 +11,9 @@ import type { DashboardUser, WorkspaceRole } from "./dashboard/dashboard.types";
 import DocumentWorkspace from "./dashboard/document-workspace/DocumentWorkspace";
 import UserProfile from "./dashboard/user-profile/UserProfile";
 import RolesManagement from "./dashboard/role-management/RolesManagement";
+import DepartmentManagement from "./dashboard/department-management/DepartmentManagement";
+import DocumentTypesManagement from "./dashboard/document-types/DocumentTypesManagement";
+import ObsoleteDocuments from "./dashboard/obsolete-documents/ObsoleteDocuments";
 
 interface DashboardLayoutProps {
   user: DashboardUser;
@@ -115,6 +118,12 @@ export default function DashboardLayout({
             <UserManagement />
           ) : activeMenu === "roles" ? (
             <RolesManagement />
+          ) : activeMenu === "departments" ? (
+            <DepartmentManagement />
+          ) : activeMenu === "document-types" ? (
+            <DocumentTypesManagement />
+          ) : activeMenu === "obsolete-documents" ? (
+            <ObsoleteDocuments />
           ) : activeMenu === "documents" ? (
             <DocumentWorkspace user={user} activeMenu={activeMenu} />
           ) : activeMenu === "profile" ? (

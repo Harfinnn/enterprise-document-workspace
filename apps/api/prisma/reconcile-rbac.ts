@@ -49,6 +49,30 @@ const baseline: Record<string, string[]> = {
     'permission.update',
     'permission.delete',
 
+        // DOCUMENT
+    'document.read',
+    'document.read.all',
+    'document.read.department',
+    'document.read.assigned',
+    'document.create',
+    'document.upload',
+    'document.update',
+    'document.metadata.manage',
+    'document.delete',
+    'document.archive',
+    'document.restore',
+    'document.download',
+    'document.export',
+    'document.share',
+    'document.version.read',
+    'document.version.upload',
+    'document.version.manage',
+
+    // DOCUMENT TYPE
+    'document-type.read',
+    'document-type.create',
+    'document-type.update',
+
     // WORKFLOW
     'workflow.read',
     'workflow.create',
@@ -112,6 +136,11 @@ const baseline: Record<string, string[]> = {
     'document.version.read',
     'document.version.upload',
     'document.version.manage',
+
+    // DOCUMENT TYPE
+    'document-type.read',
+    'document-type.create',
+    'document-type.update',
 
     'registration.read',
     'registration.create',

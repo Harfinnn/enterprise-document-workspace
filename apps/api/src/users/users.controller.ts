@@ -78,7 +78,7 @@ export class UsersController {
   // ==========================================
 
   @Get('departments')
-  @RequirePermissions('user.read')
+  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
   async findDepartments() {
     return this.usersService.findDepartments();
   }

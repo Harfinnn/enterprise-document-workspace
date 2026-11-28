@@ -18,6 +18,7 @@ enum DocumentStatus {
   PUBLISHED
   REJECTED
   ARCHIVED
+  OBSOLETE
 }
 
 enum DocumentClassification {
@@ -119,8 +120,12 @@ model User {
 
   userRoles        UserRole[]
   ownedDocuments   Document[]        @relation("DocumentOwner")
+  obsoletedDocuments Document[] @relation("DocumentObsoletedBy")
   sharedDocuments  Document[]        @relation("DocumentSharedToAll")
   uploadedVersions DocumentVersion[] @relation("VersionUploader")
+  obsoletedVersions DocumentVersion[] @relation("VersionObsoletedBy")
+
+  sharedVersions DocumentVersion[] @relation("VersionSharedToAll")
 
   documentSharesReceived DocumentShare[] @relation("DocumentShareRecipient")
   documentSharesSent     DocumentShare[] @relation("DocumentShareSender")
@@ -228,11 +233,16 @@ model Document {
   sharedToAllAt   DateTime?
   sharedToAllById String?   @db.Uuid
 
+  obsoleteAt     DateTime?
+  obsoleteReason String?
+  obsoletedById  String?   @db.Uuid
+
   department   Department?  @relation(fields: [departmentId], references: [id])
   owner        User         @relation("DocumentOwner", fields: [ownerId], references: [id])
   documentType DocumentType @relation(fields: [documentTypeId], references: [id])
 
   sharedToAllBy User? @relation("DocumentSharedToAll", fields: [sharedToAllById], references: [id], onDelete: SetNull)
+  obsoletedBy User? @relation("DocumentObsoletedBy", fields: [obsoletedById], references: [id], onDelete: SetNull)
 
   versions         DocumentVersion[]
   approvalRequests ApprovalRequest[]
@@ -253,6 +263,7 @@ model Document {
 model DocumentShare {
   id               String @id @default(uuid()) @db.Uuid
   documentId       String @db.Uuid
+  documentVersionId String? @db.Uuid
   sharedWithUserId String @db.Uuid
   sharedByUserId   String @db.Uuid
 
@@ -260,10 +271,12 @@ model DocumentShare {
   revokedAt DateTime?
 
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentVersion DocumentVersion? @relation(fields: [documentVersionId], references: [id], onDelete: Cascade)
   sharedWith User     @relation("DocumentShareRecipient", fields: [sharedWithUserId], references: [id], onDelete: Cascade)
   sharedBy   User     @relation("DocumentShareSender", fields: [sharedByUserId], references: [id], onDelete: Restrict)
 
   @@index([documentId, revokedAt])
+  @@index([documentVersionId, revokedAt])
   @@index([sharedWithUserId, revokedAt])
   @@index([sharedByUserId])
 }
@@ -284,10 +297,25 @@ model DocumentVersion {
 
   uploadedById String @db.Uuid
 
+  sharedToAllAt   DateTime?
+  sharedToAllById String?   @db.Uuid
+
+  isOriginal Boolean @default(false)
+  isObsolete    Boolean   @default(false)
+  obsoleteAt    DateTime?
+  obsoleteReason String?
+  obsoletedById String?   @db.Uuid
+
+  sharedToAllBy User? @relation("VersionSharedToAll", fields: [sharedToAllById], references: [id], onDelete: SetNull)
+
+  obsoletedBy User? @relation("VersionObsoletedBy", fields: [obsoletedById], references: [id], onDelete: SetNull)
+
   document   Document @relation(fields: [documentId], references: [id])
   uploadedBy User     @relation("VersionUploader", fields: [uploadedById], references: [id])
 
   approvalRequests ApprovalRequest[]
+
+  shares DocumentShare[]
 
   createdAt DateTime @default(now())
 

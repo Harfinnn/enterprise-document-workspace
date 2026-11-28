@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X, Loader2, FileText, AlertCircle, Eye } from "lucide-react";
+import { X, Loader2, FileText, AlertCircle } from "lucide-react";
 
 interface DocumentPreviewProps {
   documentId: string;
@@ -24,7 +24,6 @@ export default function DocumentPreview({
   onClose,
 }: DocumentPreviewProps) {
   const [loading, setLoading] = useState(true);
-  const [editorMode, setEditorMode] = useState<"preview" | "edit">("preview");
   const [error, setError] = useState<string | null>(null);
   const [fileBuffer, setFileBuffer] = useState<ArrayBuffer | null>(null);
 
@@ -274,34 +273,6 @@ export default function DocumentPreview({
         </div>
 
         <div className="ml-3 flex shrink-0 items-center gap-3">
-          <div className="flex items-center rounded-xl border border-white/10 bg-white/5 p-1">
-            <button
-              type="button"
-              onClick={() => setEditorMode("preview")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
-                editorMode === "preview"
-                  ? "bg-[#167D8D] text-white shadow-sm"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Eye size={14} />
-              Preview
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setEditorMode("edit")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
-                editorMode === "edit"
-                  ? "bg-[#167D8D] text-white shadow-sm"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <FileText size={14} />
-              Edit
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={onClose}
@@ -378,16 +349,7 @@ export default function DocumentPreview({
       </main>
 
       {/* FOOTER */}
-      <footer className="flex h-9 shrink-0 items-center justify-between border-t border-white/10 bg-[#071B2B] px-5 text-[10px] text-slate-400 md:px-8">
-        <div className="flex items-center gap-2">
-          <Eye size={13} className="text-[#2CCABC]" />
-          <span>Document Viewing Mode</span>
-        </div>
-
-        <span className="hidden sm:block">
-          EDW · Enterprise Document Workspace
-        </span>
-      </footer>
+      
     </div>
   );
 }

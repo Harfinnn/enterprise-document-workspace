@@ -50,10 +50,12 @@ const navigationGroups: NavigationGroup[] = [
   {
     label: "Document Governance",
     keys: [
+      "document-types",
       "document-review",
       "document-approval",
       "document-classification",
       "document-archive",
+      "obsolete-documents"
     ],
   },
   {
@@ -279,30 +281,7 @@ export default function DashboardSidebar({
               </section>
             ))}
           </div>
-        </nav>
-
-        {/* Footer */}
-        <div
-          className={`shrink-0 border-t border-white/10 ${
-            sidebarCollapsed ? "p-5 lg:p-3 lg:text-center" : "p-5"
-          }`}
-        >
-          {sidebarCollapsed && (
-            <span className="hidden text-[10px] font-semibold text-slate-500 lg:inline">
-              EDW
-            </span>
-          )}
-
-          <div className={sidebarCollapsed ? "lg:hidden" : ""}>
-            <p className="text-xs text-slate-500">
-              © 2026 Enterprise Document Workspace
-            </p>
-
-            <p className="mt-1 text-[10px] leading-relaxed text-slate-600">
-              Manage. Convert. Create. Collaborate. Secure.
-            </p>
-          </div>
-        </div>
+        </nav>        
       </aside>
     </>
   );
