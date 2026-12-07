@@ -1,4 +1,3 @@
-
 import {
   IsEnum,
   IsNotEmpty,
@@ -6,6 +5,7 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  IsDateString,
 } from 'class-validator';
 
 import {
@@ -42,4 +42,12 @@ export class UploadDocumentDto {
   @IsString()
   @MaxLength(1000)
   changeNotes?: string;
+
+  @IsDateString()
+  @IsNotEmpty()
+  documentDate!: string;
+
+  @IsOptional()
+  @IsDateString()
+  expiredAt?: string;
 }

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import DashboardSidebar from "./dashboard/DashboardSidebar";
 import DashboardHeader from "./dashboard/DashboardHeader";
-import { getNavigationByRole } from "./dashboard/dashboard.navigation";
+import { getNavigationForUser } from "./dashboard/dashboard.navigation";
 import { getWorkspaceConfig } from "./dashboard/dashboard.workspace";
 import DashboardOverview from "./dashboard/DashboardOverview";
 import UserManagement from "./dashboard/user-management/UserManagement";
@@ -14,10 +14,19 @@ import RolesManagement from "./dashboard/role-management/RolesManagement";
 import DepartmentManagement from "./dashboard/department-management/DepartmentManagement";
 import DocumentTypesManagement from "./dashboard/document-types/DocumentTypesManagement";
 import ObsoleteDocuments from "./dashboard/obsolete-documents/ObsoleteDocuments";
+import AuditLog from "./dashboard/audit-log/AuditLog";
+import DocumentMonitoring from "./dashboard/document-monitoring/DocumentMonitoring";
+import ApprovalInbox from "./dashboard/approvals/ApprovalInbox";
+import MasterWorkflow from "./dashboard/approvals/MasterWorkflow";
+import DocumentComparison from "./dashboard/document-comparison/DocumentComparison";
+import ReviewRequests from "./dashboard/approvals/ReviewRequests";
+import OrganizationalInsights from "./dashboard/organizational-insights/OrganizationalInsights";
+import ApprovalHistory from "./dashboard/approvals/ApprovalHistory";
 
 interface DashboardLayoutProps {
   user: DashboardUser;
   onLogout: () => void;
+  onUserUpdate: (updatedUser: Partial<DashboardUser>) => void;
 }
 
 const rolePriority: WorkspaceRole[] = [
@@ -39,14 +48,49 @@ function getPrimaryRole(user: DashboardUser): WorkspaceRole {
 export default function DashboardLayout({
   user,
   onLogout,
+  onUserUpdate,
 }: DashboardLayoutProps) {
   const role = getPrimaryRole(user);
-  const workspaceConfig = getWorkspaceConfig(role);
-  const navigation = getNavigationByRole(role);
+  const workspaceConfig = useMemo(() => getWorkspaceConfig(role), [role]);
+  const navigation = useMemo(
+    () =>
+      getNavigationForUser(
+        user.roles.map((userRole) => userRole.code),
+        user.permissions,
+      ),
+    [user.roles, user.permissions],
+  );
+  const defaultMenu = navigation.some(
+    (item) => item.key === workspaceConfig.defaultMenu,
+  )
+    ? workspaceConfig.defaultMenu
+    : "documents";
 
   const menuStorageKey = `edw-active-menu-${role}`;
 
   const [activeMenu, setActiveMenu] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    const requestedDashboard = query.get("dashboard");
+    if (
+      requestedDashboard &&
+      navigation.some((item) => item.key === requestedDashboard)
+    ) {
+      return requestedDashboard;
+    }
+    if (
+      query.has("roleSection") &&
+      navigation.some((item) => item.key === "roles")
+    ) {
+      return "roles";
+    }
+    if (query.has("versionManagement") || query.has("documentDetail")) {
+      return "documents";
+    }
+    if (query.has("reviewRequest"))
+      return role === "DOCUMENT_CONTROL"
+        ? "review-requests-dc"
+        : "review-requests";
+    if (query.has("approvalRequest")) return "approval-inbox";
     const savedMenu = localStorage.getItem(menuStorageKey);
 
     const validMenuKeys = navigation.map((item) => item.key);
@@ -58,7 +102,7 @@ export default function DashboardLayout({
       return savedMenu;
     }
 
-    return workspaceConfig.defaultMenu;
+    return defaultMenu;
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -66,7 +110,33 @@ export default function DashboardLayout({
   });
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const currentMenu = navigation.find((item) => item.key === activeMenu);
+  const isMenuAvailable =
+    activeMenu === "profile" ||
+    navigation.some((item) => item.key === activeMenu);
+  const visibleMenu = isMenuAvailable ? activeMenu : defaultMenu;
+  const currentMenu = navigation.find((item) => item.key === visibleMenu);
+
+  const handleMenuChange = (menu: string) => {
+    if (menu !== "profile" && !navigation.some((item) => item.key === menu)) {
+      return;
+    }
+
+    const url = new URL(window.location.href);
+    const currentState =
+      window.history.state && typeof window.history.state === "object"
+        ? window.history.state
+        : {};
+    window.history.replaceState(
+      { ...currentState, dashboardMenu: activeMenu },
+      "",
+      url,
+    );
+    if (menu === "organizational-insights")
+      url.searchParams.set("dashboard", menu);
+    else url.searchParams.delete("dashboard");
+    window.history.pushState({ dashboardMenu: menu }, "", url);
+    setActiveMenu(menu);
+  };
 
   const openProfile = () => {
     setActiveMenu("profile");
@@ -79,17 +149,54 @@ export default function DashboardLayout({
   }, [sidebarCollapsed]);
 
   useEffect(() => {
-    localStorage.setItem(menuStorageKey, activeMenu);
-  }, [activeMenu, menuStorageKey]);
+    localStorage.setItem(menuStorageKey, visibleMenu);
+
+    const currentState =
+      window.history.state && typeof window.history.state === "object"
+        ? window.history.state
+        : {};
+
+    window.history.replaceState(
+      { ...currentState, dashboardMenu: visibleMenu },
+      "",
+      window.location.href,
+    );
+  }, [visibleMenu, menuStorageKey]);
+
+  useEffect(() => {
+    const syncDashboardNavigation = (event: PopStateEvent) => {
+      const stateMenu = (event.state as { dashboardMenu?: string } | null)
+        ?.dashboardMenu;
+      const queryMenu = new URLSearchParams(window.location.search).get(
+        "dashboard",
+      );
+      const requestedMenu = stateMenu || queryMenu;
+      if (requestedMenu === "profile") {
+        setActiveMenu("profile");
+        return;
+      }
+      if (
+        requestedMenu &&
+        navigation.some((item) => item.key === requestedMenu)
+      ) {
+        setActiveMenu(requestedMenu);
+        return;
+      }
+      setActiveMenu(defaultMenu);
+    };
+    window.addEventListener("popstate", syncDashboardNavigation);
+    return () =>
+      window.removeEventListener("popstate", syncDashboardNavigation);
+  }, [navigation, defaultMenu]);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-slate-50 text-edw-navy">
       <DashboardSidebar
         user={user}
-        activeMenu={activeMenu}
+        activeMenu={visibleMenu}
         sidebarOpen={sidebarOpen}
         sidebarCollapsed={sidebarCollapsed}
-        onMenuChange={setActiveMenu}
+        onMenuChange={handleMenuChange}
         onClose={() => setSidebarOpen(false)}
         onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
       />
@@ -98,7 +205,7 @@ export default function DashboardLayout({
         <DashboardHeader
           user={user}
           pageTitle={
-            activeMenu === "profile"
+            visibleMenu === "profile"
               ? "My Profile"
               : currentMenu?.label || workspaceConfig.workspace.title
           }
@@ -110,24 +217,48 @@ export default function DashboardLayout({
         />
 
         <main className="flex-1 overflow-y-auto p-5 sm:p-8">
-          {activeMenu === "overview" ? (
-            <DashboardOverview user={user} onNavigate={setActiveMenu} />
-          ) : activeMenu === "registrations" ? (
+          {visibleMenu === "overview" ? (
+            <DashboardOverview user={user} onNavigate={handleMenuChange} />
+          ) : visibleMenu === "registrations" ? (
             <RegistrationManagement />
-          ) : activeMenu === "users" ? (
-            <UserManagement />
-          ) : activeMenu === "roles" ? (
-            <RolesManagement />
-          ) : activeMenu === "departments" ? (
-            <DepartmentManagement />
-          ) : activeMenu === "document-types" ? (
+          ) : visibleMenu === "users" ? (
+            <UserManagement permissions={user.permissions} />
+          ) : visibleMenu === "roles" ? (
+            <RolesManagement permissions={user.permissions} />
+          ) : visibleMenu === "departments" ? (
+            <DepartmentManagement
+              roles={user.roles.map((userRole) => userRole.code)}
+              permissions={user.permissions}
+            />
+          ) : visibleMenu === "document-types" ? (
             <DocumentTypesManagement />
-          ) : activeMenu === "obsolete-documents" ? (
+          ) : visibleMenu === "obsolete-documents" ? (
             <ObsoleteDocuments />
-          ) : activeMenu === "documents" ? (
-            <DocumentWorkspace user={user} activeMenu={activeMenu} />
-          ) : activeMenu === "profile" ? (
-            <UserProfile user={user} />
+          ) : visibleMenu === "documents" ? (
+            <DocumentWorkspace user={user} activeMenu={visibleMenu} />
+          ) : visibleMenu === "document-comparison" ? (
+            <DocumentComparison user={user} />
+          ) : visibleMenu === "document-monitoring" ? (
+            <DocumentMonitoring />
+          ) : visibleMenu === "organizational-insights" ? (
+            <OrganizationalInsights />
+          ) : visibleMenu === "approval-inbox" ? (
+            <ApprovalInbox
+              actorName={user.fullName}
+              roles={user.roles.map((role) => role.code)}
+              permissions={user.permissions}
+            />
+          ) : visibleMenu === "approval-history" ? (
+            <ApprovalHistory />
+          ) : visibleMenu === "review-requests" ||
+            visibleMenu === "review-requests-dc" ? (
+            <ReviewRequests />
+          ) : visibleMenu === "master-workflow" ? (
+            <MasterWorkflow />
+          ) : visibleMenu === "audit" ? (
+            <AuditLog />
+          ) : visibleMenu === "profile" ? (
+            <UserProfile user={user} onUserUpdate={onUserUpdate} />
           ) : (
             <div className="mx-auto max-w-7xl rounded-2xl border border-slate-200 bg-white p-8">
               <p className="text-sm font-semibold text-edw-teal">

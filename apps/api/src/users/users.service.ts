@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -20,11 +21,14 @@ import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UpdateUserRolesDto } from './dto/update-user-roles.dto.js';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
+import { AntiLockoutService } from '../authorization/services/anti-lockout.service.js';
+import { AuthorizationStateLockService } from '../authorization/services/authorization-state-lock.service.js';
 
 interface UserManagementMetadata {
   actorUserId: string;
   ipAddress?: string;
   userAgent?: string;
+  requestId?: string;
 }
 
 @Injectable()
@@ -34,6 +38,7 @@ export class UsersService {
     private readonly auditLog: AuditLogService,
     private readonly emailService: EmailService,
     private readonly emailTemplate: EmailTemplateService,
+    private readonly antiLockoutService: AntiLockoutService,
   ) {}
 
   // ==========================================
@@ -111,6 +116,7 @@ export class UsersService {
           employeeNo: true,
           fullName: true,
           email: true,
+          profileImageUrl: true,
           isActive: true,
           emailVerifiedAt: true,
           phoneNumber: true,
@@ -235,6 +241,14 @@ export class UsersService {
   // ==========================================
 
   async findDepartments() {
+    return this.findActiveDepartmentOptions();
+  }
+
+  async findDocumentUploadDepartments() {
+    return this.findActiveDepartmentOptions();
+  }
+
+  private async findActiveDepartmentOptions() {
     const departments = await this.prisma.department.findMany({
       where: {
         isActive: true,
@@ -368,52 +382,71 @@ export class UsersService {
     dto: UpdateUserRolesDto,
     metadata: UserManagementMetadata,
   ) {
-    const existing = await this.prisma.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        userRoles: {
-          select: {
-            role: {
-              select: {
-                code: true,
-              },
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await AuthorizationStateLockService.acquire(tx, {
+        operation: 'users.update_roles',
+        requestId: metadata.requestId,
+      });
+      const existing = await tx.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          userRoles: { select: { roleId: true, role: { select: { code: true } } } },
+        },
+      });
+      if (!existing) throw new NotFoundException('Pengguna tidak ditemukan.');
+      if (existing.userRoles.some(({ role }) => role.code === 'IT_SUPERADMIN')) {
+        throw new ForbiddenException(
+          'Role IT_SUPERADMIN tidak dapat diubah melalui pengelolaan pengguna.',
+        );
+      }
+
+      const roles = await tx.role.findMany({
+        where: { id: { in: dto.roleIds }, code: { not: 'IT_SUPERADMIN' } },
+        select: { id: true, code: true },
+      });
+      if (roles.length !== dto.roleIds.length) {
+        throw new BadRequestException(
+          'Terdapat role yang tidak valid atau tidak dapat diberikan.',
+        );
+      }
+
+      const previousRoles = existing.userRoles.map(({ role }) => role.code);
+      const state = await this.antiLockoutService.project(
+        tx,
+        { kind: 'USER_ROLES_REPLACED', userId: id, roleIds: dto.roleIds },
+        metadata.actorUserId,
+      );
+      if (
+        state.currentPrincipalIds.length > 0 &&
+        state.projectedPrincipalIds.length === 0
+      ) {
+        return {
+          denied: true as const,
+          audit: {
+            actorUserId: metadata.actorUserId,
+            action: 'USER_ROLES_UPDATE_DENIED_ANTI_LOCKOUT',
+            entityType: 'USER',
+            entityId: id,
+            ipAddress: metadata.ipAddress,
+            userAgent: metadata.userAgent,
+            metadata: {
+              requestId: metadata.requestId,
+              previousRoles,
+              requestedRoleIds: dto.roleIds,
+              activeRecoveryPrincipalCountBefore:
+                state.currentPrincipalIds.length,
+              activeRecoveryPrincipalCountAfter:
+                state.projectedPrincipalIds.length,
+              actorHasRecoveryAccessBefore: state.actorIsPrincipalBefore,
+              actorHasRecoveryAccessAfter: state.actorIsPrincipalAfter,
+              outcome: 'DENIED',
+              reason: 'LAST_ACTIVE_RECOVERY_PRINCIPAL',
             },
           },
-        },
-      },
-    });
+        };
+      }
 
-    if (!existing) {
-      throw new NotFoundException('Pengguna tidak ditemukan.');
-    }
-
-    if (existing.userRoles.some((item) => item.role.code === 'IT_SUPERADMIN')) {
-      throw new ForbiddenException(
-        'Role IT_SUPERADMIN tidak dapat diubah melalui pengelolaan pengguna.',
-      );
-    }
-
-    const roles = await this.prisma.role.findMany({
-      where: {
-        id: { in: dto.roleIds },
-        code: { not: 'IT_SUPERADMIN' },
-      },
-      select: {
-        id: true,
-        code: true,
-      },
-    });
-
-    if (roles.length !== dto.roleIds.length) {
-      throw new BadRequestException(
-        'Terdapat role yang tidak valid atau tidak dapat diberikan.',
-      );
-    }
-
-    const previousRoles = existing.userRoles.map((item) => item.role.code);
-
-    await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({
         where: { userId: id },
       });
@@ -424,26 +457,45 @@ export class UsersService {
           roleId,
         })),
       });
+
+      await this.auditLog.logInTransaction(tx, {
+        actorUserId: metadata.actorUserId,
+        action: 'USER_ROLES_UPDATED',
+        entityType: 'USER',
+        entityId: id,
+        ipAddress: metadata.ipAddress,
+        userAgent: metadata.userAgent,
+        metadata: {
+          requestId: metadata.requestId,
+          previousRoles,
+          newRoles: roles.map(({ code }) => code),
+          activeRecoveryPrincipalCountBefore: state.currentPrincipalIds.length,
+          activeRecoveryPrincipalCountAfter: state.projectedPrincipalIds.length,
+          actorHasRecoveryAccessAfter: state.actorIsPrincipalAfter,
+          outcome: 'SUCCEEDED',
+        },
+      });
+      return { denied: false as const, roles };
     });
 
-    await this.auditLog.log({
-      actorUserId: metadata.actorUserId,
-      action: 'USER_ROLES_UPDATED',
-      entityType: 'USER',
-      entityId: id,
-      ipAddress: metadata.ipAddress,
-      userAgent: metadata.userAgent,
-      metadata: {
-        previousRoles,
-        newRoles: roles.map((role) => role.code),
-      },
-    });
+    if (outcome.denied) {
+      try {
+        await this.auditLog.logOrThrow(outcome.audit);
+      } catch {
+        throw new ServiceUnavailableException(
+          'Perubahan role ditolak karena akan menghilangkan administrator akses terakhir; pencatatan audit gagal dan tidak ada perubahan yang diterapkan.',
+        );
+      }
+      throw new ConflictException(
+        'Perubahan ditolak karena akan menghilangkan seluruh administrator akses aktif.',
+      );
+    }
 
     return {
       message: 'Role pengguna berhasil diperbarui.',
       data: {
         userId: id,
-        roles,
+        roles: outcome.roles,
       },
     };
   }
@@ -463,49 +515,71 @@ export class UsersService {
       );
     }
 
-    const existing = await this.prisma.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        isActive: true,
-        emailVerifiedAt: true,
-        userRoles: {
-          select: {
-            role: {
-              select: {
-                code: true,
-              },
+    const now = new Date();
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await AuthorizationStateLockService.acquire(tx, {
+        operation: 'users.update_status',
+        requestId: metadata.requestId,
+      });
+      const existing = await tx.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          isActive: true,
+          emailVerifiedAt: true,
+          userRoles: { select: { role: { select: { code: true } } } },
+        },
+      });
+      if (!existing) throw new NotFoundException('Pengguna tidak ditemukan.');
+      if (existing.userRoles.some(({ role }) => role.code === 'IT_SUPERADMIN')) {
+        throw new ForbiddenException(
+          'Status akun IT_SUPERADMIN tidak dapat diubah melalui fitur ini.',
+        );
+      }
+      if (dto.isActive && !existing.emailVerifiedAt) {
+        throw new BadRequestException(
+          'Pengguna harus menyelesaikan aktivasi email terlebih dahulu.',
+        );
+      }
+      if (existing.isActive === dto.isActive) {
+        return { unchanged: true as const };
+      }
+
+      const state = await this.antiLockoutService.project(
+        tx,
+        { kind: 'USER_STATUS_CHANGED', userId: id, isActive: dto.isActive },
+        metadata.actorUserId,
+      );
+      if (
+        state.currentPrincipalIds.length > 0 &&
+        state.projectedPrincipalIds.length === 0
+      ) {
+        return {
+          denied: true as const,
+          audit: {
+            actorUserId: metadata.actorUserId,
+            action: 'USER_STATUS_CHANGE_DENIED_ANTI_LOCKOUT',
+            entityType: 'USER',
+            entityId: id,
+            ipAddress: metadata.ipAddress,
+            userAgent: metadata.userAgent,
+            metadata: {
+              requestId: metadata.requestId,
+              previousStatus: existing.isActive,
+              requestedStatus: dto.isActive,
+              activeRecoveryPrincipalCountBefore:
+                state.currentPrincipalIds.length,
+              activeRecoveryPrincipalCountAfter:
+                state.projectedPrincipalIds.length,
+              actorHasRecoveryAccessBefore: state.actorIsPrincipalBefore,
+              actorHasRecoveryAccessAfter: state.actorIsPrincipalAfter,
+              outcome: 'DENIED',
+              reason: 'LAST_ACTIVE_RECOVERY_PRINCIPAL',
             },
           },
-        },
-      },
-    });
+        };
+      }
 
-    if (!existing) {
-      throw new NotFoundException('Pengguna tidak ditemukan.');
-    }
-
-    if (existing.userRoles.some((item) => item.role.code === 'IT_SUPERADMIN')) {
-      throw new ForbiddenException(
-        'Status akun IT_SUPERADMIN tidak dapat diubah melalui fitur ini.',
-      );
-    }
-
-    if (dto.isActive && !existing.emailVerifiedAt) {
-      throw new BadRequestException(
-        'Pengguna harus menyelesaikan aktivasi email terlebih dahulu.',
-      );
-    }
-
-    if (existing.isActive === dto.isActive) {
-      return {
-        message: 'Status akun tidak mengalami perubahan.',
-      };
-    }
-
-    const now = new Date();
-
-    await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id },
         data: {
@@ -524,23 +598,45 @@ export class UsersService {
           },
         });
       }
+
+      await this.auditLog.logInTransaction(tx, {
+        actorUserId: metadata.actorUserId,
+        action: dto.isActive
+          ? 'USER_ACTIVATED_BY_ADMIN'
+          : 'USER_DEACTIVATED_BY_ADMIN',
+        entityType: 'USER',
+        entityId: id,
+        ipAddress: metadata.ipAddress,
+        userAgent: metadata.userAgent,
+        metadata: {
+          requestId: metadata.requestId,
+          previousStatus: existing.isActive,
+          newStatus: dto.isActive,
+          refreshTokensRevoked: !dto.isActive,
+          activeRecoveryPrincipalCountBefore: state.currentPrincipalIds.length,
+          activeRecoveryPrincipalCountAfter: state.projectedPrincipalIds.length,
+          actorHasRecoveryAccessAfter: state.actorIsPrincipalAfter,
+          outcome: 'SUCCEEDED',
+        },
+      });
+      return { denied: false as const, previousStatus: existing.isActive };
     });
 
-    await this.auditLog.log({
-      actorUserId: metadata.actorUserId,
-      action: dto.isActive
-        ? 'USER_ACTIVATED_BY_ADMIN'
-        : 'USER_DEACTIVATED_BY_ADMIN',
-      entityType: 'USER',
-      entityId: id,
-      ipAddress: metadata.ipAddress,
-      userAgent: metadata.userAgent,
-      metadata: {
-        previousStatus: existing.isActive,
-        newStatus: dto.isActive,
-        refreshTokensRevoked: !dto.isActive,
-      },
-    });
+    if (outcome.unchanged) {
+      return { message: 'Status akun tidak mengalami perubahan.' };
+    }
+    if (outcome.denied) {
+      try {
+        await this.auditLog.logOrThrow(outcome.audit);
+      } catch {
+        throw new ServiceUnavailableException(
+          'Perubahan status ditolak karena akan menonaktifkan administrator akses terakhir; pencatatan audit gagal dan tidak ada perubahan yang diterapkan.',
+        );
+      }
+      throw new ConflictException(
+        'Perubahan status ditolak karena akan menonaktifkan administrator akses terakhir.',
+      );
+    }
 
     return {
       message: dto.isActive
@@ -626,61 +722,72 @@ export class UsersService {
     // Hash password
     const passwordHash = await hash(temporaryPassword, 12);
 
-    // Create user and assign role
-    const user = await this.prisma.user.create({
-      data: {
-        fullName,
-        email,
-        employeeNo,
-        department: {
-          connect: {
-            id: department.id,
-          },
-        },
-        passwordHash,
-        isActive: true,
-        emailVerifiedAt: new Date(),
-        mustChangePassword: true,
-        userRoles: {
-          create: {
-            roleId: role.id,
-          },
-        },
-      },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        employeeNo: true,
-        departmentId: true,
-        isActive: true,
-        emailVerifiedAt: true,
-        mustChangePassword: true,
-        createdAt: true,
-      },
-    });
+    const created = await this.prisma.$transaction(async (tx) => {
+      await AuthorizationStateLockService.acquire(tx, {
+        operation: 'users.create_administrative_user',
+        requestId: metadata.requestId,
+      });
+      const currentRole = await tx.role.findFirst({
+        where: { id: role.id, code: { not: 'IT_SUPERADMIN' } },
+        select: { id: true, code: true, name: true },
+      });
+      if (!currentRole) {
+        throw new BadRequestException(
+          'Role tidak valid atau tidak dapat diberikan.',
+        );
+      }
 
-    // Audit log
-    await this.auditLog.log({
-      actorUserId: metadata.actorUserId,
-      action: 'USER_CREATED_BY_ADMIN',
-      entityType: 'USER',
-      entityId: user.id,
-      ipAddress: metadata.ipAddress,
-      userAgent: metadata.userAgent,
-      metadata: {
-        email,
-        employeeNo,
-        departmentId: department.id,
-        roleCode: role.code,
-      },
+      const user = await tx.user.create({
+        data: {
+          fullName,
+          email,
+          employeeNo,
+          department: { connect: { id: department.id } },
+          passwordHash,
+          isActive: true,
+          emailVerifiedAt: new Date(),
+          mustChangePassword: true,
+          userRoles: { create: { roleId: currentRole.id } },
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          employeeNo: true,
+          departmentId: true,
+          isActive: true,
+          emailVerifiedAt: true,
+          mustChangePassword: true,
+          createdAt: true,
+        },
+      });
+      const activeRecoveryPrincipalCount =
+        await this.antiLockoutService.countActiveRecoveryPrincipals(tx);
+      await this.auditLog.logInTransaction(tx, {
+        actorUserId: metadata.actorUserId,
+        action: 'USER_CREATED_BY_ADMIN',
+        entityType: 'USER',
+        entityId: user.id,
+        ipAddress: metadata.ipAddress,
+        userAgent: metadata.userAgent,
+        metadata: {
+          requestId: metadata.requestId,
+          email,
+          employeeNo,
+          departmentId: department.id,
+          roleCode: currentRole.code,
+          activeRecoveryPrincipalCountAfter: activeRecoveryPrincipalCount,
+          outcome: 'SUCCEEDED',
+        },
+      });
+      return { user, role: currentRole };
     });
 
     return {
       message: 'Pengguna berhasil dibuat.',
       data: {
-        user,
-        role,
+        user: created.user,
+        role: created.role,
         temporaryPassword,
       },
     };

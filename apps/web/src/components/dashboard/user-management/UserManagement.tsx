@@ -35,6 +35,8 @@ import type {
   ManagedDepartment,
 } from "./user-management.types";
 
+import { UserProfileService } from "../user-profile/UserProfile.service";
+
 type StatusFilter = "ALL" | "ACTIVE" | "PENDING_ACTIVATION" | "INACTIVE";
 
 const initialMeta: UserPaginationMeta = {
@@ -44,7 +46,13 @@ const initialMeta: UserPaginationMeta = {
   totalPages: 0,
 };
 
-export default function UserManagement() {
+export default function UserManagement({
+  permissions,
+}: {
+  permissions: readonly string[];
+}) {
+  const canCreateUser = permissions.includes("user.create");
+  const canReadUsers = permissions.includes("user.read");
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [meta, setMeta] = useState<UserPaginationMeta>(initialMeta);
 
@@ -93,6 +101,12 @@ export default function UserManagement() {
 
   const fetchUsers = useCallback(
     async (targetPage: number) => {
+      if (!canReadUsers) {
+        setLoading(false);
+        setUsers([]);
+        setError("Anda tidak memiliki izin untuk melihat pengguna.");
+        return;
+      }
       const currentRequestId = ++requestId.current;
 
       setLoading(true);
@@ -125,7 +139,7 @@ export default function UserManagement() {
         }
       }
     },
-    [search, statusFilter, departmentFilter, roleFilter],
+    [canReadUsers, search, statusFilter, departmentFilter, roleFilter],
   );
 
   const refreshUserAfterAction = async (user: ManagedUser) => {
@@ -195,6 +209,12 @@ export default function UserManagement() {
   };
 
   useEffect(() => {
+    if (!canReadUsers) {
+      setDepartments([]);
+      setRoles([]);
+      return;
+    }
+
     const timer = setTimeout(() => {
       void fetchUsers(1);
     }, 350);
@@ -203,6 +223,8 @@ export default function UserManagement() {
   }, [fetchUsers]);
 
   useEffect(() => {
+    if (!canReadUsers) return;
+
     const loadFilterOptions = async () => {
       try {
         const [departmentResponse, roleResponse] = await Promise.all([
@@ -218,7 +240,7 @@ export default function UserManagement() {
     };
 
     void loadFilterOptions();
-  }, []);
+  }, [canReadUsers]);
   const formatDate = (value: string | null) => {
     if (!value) return "-";
 
@@ -265,6 +287,10 @@ export default function UserManagement() {
     };
   };
 
+  const getProfileImageUrl = (path: string | null | undefined) => {
+    return UserProfileService.getProfilePhotoUrl(path ?? null);
+  };
+
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Page Heading */}
@@ -281,20 +307,28 @@ export default function UserManagement() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setCreateUserError("");
-            setCreatedUserCredentials(null);
-            setIsCreateUserOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-3 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
-        >
-          <UserPlus size={18} />
-          Add User
-        </button>
+        {canReadUsers && canCreateUser && (
+          <button
+            type="button"
+            onClick={() => {
+              setCreateUserError("");
+              setCreatedUserCredentials(null);
+              setIsCreateUserOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-3 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
+          >
+            <UserPlus size={18} />
+            Add User
+          </button>
+        )}
       </div>
 
+      {!canReadUsers ? (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Anda tidak memiliki izin untuk melihat pengguna.
+        </div>
+      ) : (
+      <>
       {/* Summary */}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
@@ -491,13 +525,27 @@ export default function UserManagement() {
                     {/* User */}
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-edw-cyan/40 text-sm font-bold text-edw-teal">
-                          {user.fullName
-                            .split(" ")
-                            .slice(0, 2)
-                            .map((name) => name[0])
-                            .join("")
-                            .toUpperCase()}
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-edw-cyan/40 text-sm font-bold text-edw-teal">
+                          {user.profileImageUrl ? (
+                            <img
+                              src={
+                                getProfileImageUrl(user.profileImageUrl) ??
+                                undefined
+                              }
+                              alt={user.fullName}
+                              className="h-full w-full object-cover"
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            user.fullName
+                              .split(" ")
+                              .slice(0, 2)
+                              .map((name) => name[0])
+                              .join("")
+                              .toUpperCase()
+                          )}
                         </div>
 
                         <div>
@@ -583,13 +631,15 @@ export default function UserManagement() {
                     </td>
 
                     <td className="px-5 py-4">
-                      <button
-                        type="button"
-                        onClick={() => void handleViewDetail(user.id)}
-                        className="rounded-lg border border-edw-teal/20 px-3 py-2 text-xs font-semibold text-edw-teal transition hover:bg-edw-cyan/20"
-                      >
-                        View Detail
-                      </button>
+                      {canReadUsers && (
+                        <button
+                          type="button"
+                          onClick={() => void handleViewDetail(user.id)}
+                          className="rounded-lg border border-edw-teal/20 px-3 py-2 text-xs font-semibold text-edw-teal transition hover:bg-edw-cyan/20"
+                        >
+                          View Detail
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -620,6 +670,7 @@ export default function UserManagement() {
           {selectedUser && (
             <UserDetail
               user={selectedUser}
+              permissions={permissions}
               onClose={() => setSelectedUser(null)}
               onEdit={(user) => {
                 setSelectedUser(null);
@@ -634,6 +685,7 @@ export default function UserManagement() {
           {editingUser && (
             <UserEdit
               user={editingUser}
+              permissions={permissions}
               onClose={() => setEditingUser(null)}
               onSuccess={() => {
                 setEditingUser(null);
@@ -777,6 +829,8 @@ export default function UserManagement() {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

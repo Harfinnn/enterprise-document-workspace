@@ -12,6 +12,7 @@ export interface ManagedUser {
   employeeNo: string | null;
   fullName: string;
   email: string;
+  profileImageUrl?: string | null;
   phoneNumber: string | null;
   phoneNumberVerifiedAt: string | null;
   isActive: boolean;

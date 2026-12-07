@@ -27,13 +27,34 @@ interface Role {
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
-export default function RolesManagement() {
+interface RolesManagementProps {
+  permissions: string[];
+}
+
+export default function RolesManagement({ permissions }: RolesManagementProps) {
+  const canCreateRole = permissions.includes("role.create");
+  const canReadRolePermissions =
+    permissions.includes("role.read") &&
+    permissions.includes("permission.read");
+  const canAssignRolePermissions = permissions.includes("role.permission.assign");
+  const getInitialTab = (): "roles" | "permissions" => {
+    const requested = new URLSearchParams(window.location.search).get("roleSection");
+    if (
+      requested === "permissions" &&
+      canReadRolePermissions &&
+      canAssignRolePermissions
+    ) {
+      return "permissions";
+    }
+    return "roles";
+  };
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<"roles" | "permissions">(getInitialTab);
 
   const [form, setForm] = useState({
     code: "",
@@ -75,9 +96,51 @@ export default function RolesManagement() {
     }
   };
 
+  const openSection = (tab: "roles" | "permissions", roleId?: string) => {
+    const url = new URL(window.location.href);
+    if (tab === "roles") {
+      url.searchParams.delete("roleSection");
+      url.searchParams.delete("roleId");
+    } else {
+      url.searchParams.set("roleSection", tab);
+      if (roleId) url.searchParams.set("roleId", roleId);
+      else if (tab !== "permissions") url.searchParams.delete("roleId");
+    }
+    window.history.pushState({ roleSection: tab, roleId }, "", url);
+    setActiveTab(tab);
+    if (roleId) setSelectedRole(roles.find((role) => role.id === roleId) || null);
+    else if (tab !== "permissions") setSelectedRole(null);
+  };
+
   const handleManageRole = (role: Role) => {
     setSelectedRole(role);
+    openSection("permissions", role.id);
   };
+
+  useEffect(() => {
+    const sync = () => {
+      const params = new URLSearchParams(window.location.search);
+      const section = params.get("roleSection");
+      const tab =
+        section === "permissions" &&
+        canReadRolePermissions &&
+        canAssignRolePermissions
+          ? "permissions"
+          : "roles";
+      setActiveTab(tab);
+      const roleId = params.get("roleId");
+      setSelectedRole(roleId ? roles.find((role) => role.id === roleId) || null : null);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [roles, canReadRolePermissions, canAssignRolePermissions]);
+
+  useEffect(() => {
+    const roleId = new URLSearchParams(window.location.search).get("roleId");
+    if (roleId && activeTab === "permissions") {
+      setSelectedRole(roles.find((role) => role.id === roleId) || null);
+    }
+  }, [activeTab, roles]);
 
   useEffect(() => {
     let cancelled = false;
@@ -233,16 +296,6 @@ export default function RolesManagement() {
     }
   };
 
-  if (selectedRole) {
-    return (
-      <PermissionMatrix
-        role={selectedRole}
-        onBack={() => setSelectedRole(null)}
-        onSaved={fetchRoles}
-      />
-    );
-  }
-
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* HEADER */}
@@ -256,7 +309,7 @@ export default function RolesManagement() {
           </p>
         </div>
 
-        <button
+        {activeTab === "roles" && canCreateRole && <button
           onClick={() => {
             setEditingRole(null);
             setForm({
@@ -271,9 +324,15 @@ export default function RolesManagement() {
         >
           <Plus size={18} />
           Create Role
-        </button>
+        </button>}
       </div>
 
+      <div className="flex flex-wrap gap-2 border-b border-slate-200" role="tablist" aria-label="Role management sections">
+        <button type="button" role="tab" aria-selected={activeTab === "roles"} onClick={() => openSection("roles")} className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab === "roles" ? "border-edw-teal text-edw-teal" : "border-transparent text-slate-500 hover:text-edw-navy"}`}>Roles</button>
+        {/* <button type="button" role="tab" aria-selected={activeTab === "permissions"} onClick={() => openSection("permissions")} className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab === "permissions" ? "border-edw-teal text-edw-teal" : "border-transparent text-slate-500 hover:text-edw-navy"}`}>Permissions</button> */}
+      </div>
+
+      {activeTab === "permissions" ? <section className="space-y-4">{selectedRole ? <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5"><PermissionMatrix role={selectedRole} onBack={() => { setSelectedRole(null); const url = new URL(window.location.href); url.searchParams.delete("roleId"); window.history.pushState({ roleSection: "permissions" }, "", url); }} onSaved={fetchRoles}/></div> : <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="border-b border-slate-100 p-5"><h2 className="font-semibold text-edw-navy">Permission Matrix</h2><p className="mt-1 text-sm text-slate-500">Pilih role untuk melihat dan mengelola permission.</p></div>{loading ? <div className="p-8 text-center text-sm text-slate-500">Memuat role…</div> : roles.length === 0 ? <div className="p-8 text-center text-sm text-slate-500">Belum ada role.</div> : <ul className="divide-y divide-slate-100">{roles.map((role) => <li key={role.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold text-edw-navy">{role.name}</p><p className="mt-1 font-mono text-xs text-slate-500">{role.code} · {role.permissionCount} permissions</p></div><button type="button" onClick={() => handleManageRole(role)} className="rounded-lg bg-edw-teal px-4 py-2 text-sm font-semibold text-white">Manage Permissions</button></li>)}</ul>}</div>}</section> : <>
       {/* STATISTICS */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -444,31 +503,37 @@ export default function RolesManagement() {
 
                     <td className="px-5 py-4">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => handleManageRole(role)}
-                          title="Manage Permissions"
-                          className="rounded-lg px-3 py-2 text-sm font-medium text-[#167D8D] transition hover:bg-[#B9E4E8]/30"
-                        >
-                          Manage
-                        </button>
+                        {canReadRolePermissions && canAssignRolePermissions && (
+                          <button
+                            onClick={() => handleManageRole(role)}
+                            title="Manage Permissions"
+                            className="rounded-lg px-3 py-2 text-sm font-medium text-[#167D8D] transition hover:bg-[#B9E4E8]/30"
+                          >
+                            Manage
+                          </button>
+                        )}
 
                         {!role.isSystem && (
                           <>
-                            <button
-                              onClick={() => handleEditRole(role)}
-                              title="Edit Role"
-                              className="rounded-lg p-2 text-slate-500 transition hover:bg-amber-50 hover:text-amber-600"
-                            >
-                              <Pencil size={16} />
-                            </button>
+                            {permissions.includes("role.update") && (
+                              <button
+                                onClick={() => handleEditRole(role)}
+                                title="Edit Role"
+                                className="rounded-lg p-2 text-slate-500 transition hover:bg-amber-50 hover:text-amber-600"
+                              >
+                                <Pencil size={16} />
+                              </button>
+                            )}
 
-                            <button
-                              onClick={() => handleDeleteRole(role)}
-                              title="Delete Role"
-                              className="rounded-lg p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
-                            >
-                              <Trash2 size={16} />
-                            </button>
+                            {permissions.includes("role.delete") && (
+                              <button
+                                onClick={() => handleDeleteRole(role)}
+                                title="Delete Role"
+                                className="rounded-lg p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -484,6 +549,7 @@ export default function RolesManagement() {
           Showing {filteredRoles.length} of {roles.length} roles
         </div>
       </div>
+      </>}
 
       {/* CREATE ROLE MODAL */}
       {modalOpen && (

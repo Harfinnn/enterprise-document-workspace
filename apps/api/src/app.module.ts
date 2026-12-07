@@ -14,6 +14,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
 import { AuditModule } from './audit/audit.module.js';
 
 import { createObserveModule } from '@nestjs/observe';
+import { ScheduleModule } from '@nestjs/schedule';
 import { RegistrationModule } from './registration/registration.module.js';
 
 import { AuthorizationModule } from './authorization/authorization.module.js';
@@ -30,6 +31,8 @@ import { DepartmentsModule } from './departments/departments.module.js';
 
 import { DocumentTypesModule } from './documents-type/document-types.module.js';
 
+import { ApprovalsModule } from './approvals/approvals.module.js';
+
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -37,6 +40,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+
+    ScheduleModule.forRoot(),
 
     ThrottlerModule.forRoot([
       {
@@ -55,6 +60,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     UsersModule,
     DashboardModule,
     DocumentsModule,
+    ApprovalsModule,
     AuthorizationModule,
     AccessControlModule,
     UsersModule,

@@ -55,11 +55,13 @@ export class UsersController {
     @CurrentUser() user: { id: string },
     @Ip() ipAddress: string,
     @Headers('user-agent') userAgent?: string,
+    @Headers('x-request-id') requestId?: string,
   ) {
     return this.usersService.createUser(dto, {
       actorUserId: user.id,
       ipAddress,
       userAgent,
+      requestId,
     });
   }
 
@@ -78,9 +80,16 @@ export class UsersController {
   // ==========================================
 
   @Get('departments')
-  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequirePermissions('user.read')
   async findDepartments() {
     return this.usersService.findDepartments();
+  }
+
+  @Get('document-upload-departments')
+  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequirePermissions('document.upload')
+  async findDocumentUploadDepartments() {
+    return this.usersService.findDocumentUploadDepartments();
   }
 
   // ==========================================
@@ -105,11 +114,13 @@ export class UsersController {
     @CurrentUser() user: { id: string },
     @Ip() ipAddress: string,
     @Headers('user-agent') userAgent?: string,
+    @Headers('x-request-id') requestId?: string,
   ) {
     return this.usersService.update(id, dto, {
       actorUserId: user.id,
       ipAddress,
       userAgent,
+      requestId,
     });
   }
 
@@ -125,11 +136,13 @@ export class UsersController {
     @CurrentUser() user: { id: string },
     @Ip() ipAddress: string,
     @Headers('user-agent') userAgent?: string,
+    @Headers('x-request-id') requestId?: string,
   ) {
     return this.usersService.updateRoles(id, dto, {
       actorUserId: user.id,
       ipAddress,
       userAgent,
+      requestId,
     });
   }
 
@@ -145,11 +158,13 @@ export class UsersController {
     @CurrentUser() user: { id: string },
     @Ip() ipAddress: string,
     @Headers('user-agent') userAgent?: string,
+    @Headers('x-request-id') requestId?: string,
   ) {
     return this.usersService.updateStatus(id, dto, {
       actorUserId: user.id,
       ipAddress,
       userAgent,
+      requestId,
     });
   }
 

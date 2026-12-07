@@ -1,5 +1,5 @@
 import { apiFetch } from "../../../services/api";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import {
   FileText,
   FolderOpen,
@@ -8,23 +8,20 @@ import {
   SlidersHorizontal,
   LayoutGrid,
   List,
-  Download,
   ArrowUpDown,
   X,
   ShieldCheck,
   Building2,
   Files,
   Loader2,
-  GitBranch,
-  Eye,
   Globe,
-  Share2,
-  Users,
 } from "lucide-react";
 
 import DocumentPreview from "./DocumentPreview";
+import VersionManagement from "../version-management/VersionManagement";
 
 import type { DashboardUser } from "../dashboard.types";
+import { VersionManagementGate } from "../dashboard.authorization";
 
 type DocumentItem = {
   id: string;
@@ -77,6 +74,8 @@ type DocumentVersion = {
   fileSize: number;
   checksumSha256: string;
   changeNotes?: string | null;
+  documentDate: string | null;
+  expiredAt: string | null;
   storageKey: string;
   createdAt: string;
 
@@ -101,34 +100,56 @@ type DocumentDetail = ApiDocument & {
   versions: DocumentVersion[];
 };
 
-type ShareRecipient = {
-  id: string;
-  employeeNo: string;
-  fullName: string;
-  email: string;
-  department?: {
-    id: string;
-    name: string;
-  } | null;
+type DocumentStatusConfig = {
+  label: string;
+  className: string;
 };
 
-type DocumentShareItem = {
-  id: string;
-  documentId: string;
-  sharedWithUserId: string;
-  sharedByUserId: string;
-  createdAt: string;
-  sharedWith: {
-    id: string;
-    employeeNo: string;
-    fullName: string;
-    email: string;
-  };
-  sharedBy: {
-    id: string;
-    fullName: string;
-  };
+const DOCUMENT_STATUS_CONFIG: Record<string, DocumentStatusConfig> = {
+  DRAFT: {
+    label: "Draft",
+    className: "bg-slate-100 text-slate-600",
+  },
+  IN_REVIEW: {
+    label: "Dalam Review",
+    className: "bg-amber-100 text-amber-700",
+  },
+  APPROVED: {
+    label: "Disetujui",
+    className: "bg-blue-100 text-blue-700",
+  },
+  PUBLISHED: {
+    label: "Published",
+    className: "bg-emerald-100 text-emerald-700",
+  },
+  REJECTED: {
+    label: "Ditolak",
+    className: "bg-red-100 text-red-700",
+  },
+  ARCHIVED: {
+    label: "Diarsipkan",
+    className: "bg-slate-200 text-slate-700",
+  },
+  OBSOLETE: {
+    label: "Tidak Berlaku",
+    className: "bg-rose-100 text-rose-700",
+  },
 };
+
+function DocumentStatusBadge({ status }: { status: string }) {
+  const config = DOCUMENT_STATUS_CONFIG[status] ?? {
+    label: status.replaceAll("_", " "),
+    className: "bg-slate-100 text-slate-600",
+  };
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${config.className}`}
+    >
+      {config.label}
+    </span>
+  );
+}
 
 type DocumentsApiResponse = {
   data: ApiDocument[];
@@ -186,14 +207,12 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   const canUploadDocument = user.permissions.includes("document.upload");
 
   // Role-based access
-  const canManageShareAll = isSuperAdmin || isDocumentControl;
-
   const canUploadToAnyDepartment = isSuperAdmin || isDocumentControl;
 
   const canUploadToOwnDepartment = canUploadToAnyDepartment || isDepartmentHead;
 
   const canAccessDepartmentWorkspace =
-    isSuperAdmin || isDocumentControl || isDepartmentHead;
+    isSuperAdmin || isDocumentControl || isDepartmentHead || isUserRole;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
@@ -218,6 +237,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
     changeNotes: "",
     workspaceType: "PERSONAL",
     departmentId: "",
+    documentDate: "",
+    expiredAt: "",
   });
 
   type DepartmentOption = {
@@ -241,29 +262,6 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   const [selectedDocument, setSelectedDocument] =
     useState<DocumentDetail | null>(null);
 
-  const [isObsoleteModalOpen, setIsObsoleteModalOpen] = useState(false);
-  const [obsoleteReason, setObsoleteReason] = useState("");
-  const [isMarkingObsolete, setIsMarkingObsolete] = useState(false);
-  const [obsoleteError, setObsoleteError] = useState<string | null>(null);
-
-  const [selectedVersion, setSelectedVersion] =
-    useState<DocumentVersion | null>(null);
-
-  const canMarkObsolete = Boolean(
-    selectedDocument &&
-    selectedVersion &&
-    !selectedVersion.isObsolete &&
-    isDocumentControl,
-  );
-
-  const canManageSelectedDocumentShares = Boolean(
-    selectedDocument &&
-    selectedDocument.status !== "OBSOLETE" &&
-    (isSuperAdmin ||
-      isDocumentControl ||
-      (isUserRole && selectedDocument.ownerId === user.id)),
-  );
-
   const canUploadSelectedRevision = Boolean(
     selectedDocument &&
     !selectedDocument.versions?.find((version) => version.isOriginal)
@@ -276,46 +274,48 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
           selectedDocument.departmentId === user.departmentId)),
   );
 
-  // Share to Users
-  const [documentShares, setDocumentShares] = useState<DocumentShareItem[]>([]);
-  const [selectedShareVersionId, setSelectedShareVersionId] = useState<
-    string | null
-  >(null);
-
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const [shareMode, setShareMode] = useState<"ALL" | "USERS" | null>(null);
-  const [shareRecipients, setShareRecipients] = useState<ShareRecipient[]>([]);
-  const [shareSearchQuery, setShareSearchQuery] = useState("");
-  const [selectedRecipients, setSelectedRecipients] = useState<
-    ShareRecipient[]
-  >([]);
-
-  const [isLoadingShares, setIsLoadingShares] = useState(false);
-  const [isUpdatingShareAll, setIsUpdatingShareAll] = useState(false);
-  const [isSearchingRecipients, setIsSearchingRecipients] = useState(false);
-  const [isSavingShares, setIsSavingShares] = useState(false);
-
-  const [shareError, setShareError] = useState<string | null>(null);
-  const [shareSuccess, setShareSuccess] = useState<string | null>(null);
-
   const [previewVersion, setPreviewVersion] = useState<DocumentVersion | null>(
     null,
   );
+  const [editingWorkingCopy, setEditingWorkingCopy] = useState<{
+    temporaryCopyId: string;
+    sourceVersionId: string;
+    originalFileName: string;
+    mimeType: string;
+    lockToken: string;
+  } | null>(null);
 
+  const [documentEditLock, setDocumentEditLock] = useState<{
+    isLocked: boolean;
+    editor: {
+      id: string;
+      name: string;
+    } | null;
+    expiresAt: string | null;
+  }>({
+    isLocked: false,
+    editor: null,
+    expiresAt: null,
+  });
+
+  const [isLoadingEditLock, setIsLoadingEditLock] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-
+  const [documentDetailId, setDocumentDetailId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("documentDetail"),
+  );
+  const [versionManagementDocumentId, setVersionManagementDocumentId] =
+    useState<string | null>(() =>
+      new URLSearchParams(window.location.search).get("versionManagement"),
+    );
+  const versionManagementHistoryEntry = useRef(false);
   const [isRevisionModalOpen, setIsRevisionModalOpen] = useState(false);
-
   const [revisionFile, setRevisionFile] = useState<File | null>(null);
-
   const [revisionType, setRevisionType] = useState<"MINOR" | "MAJOR">("MINOR");
-
   const [revisionNotes, setRevisionNotes] = useState("");
-
+  const [revisionDocumentDate, setRevisionDocumentDate] = useState("");
+  const [revisionExpiredAt, setRevisionExpiredAt] = useState("");
   const [revisionUploading, setRevisionUploading] = useState(false);
-
   const [revisionError, setRevisionError] = useState<string | null>(null);
-
   const [activeWorkspace, setActiveWorkspace] =
     useState<WorkspaceTab>("my-repository");
 
@@ -429,6 +429,11 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
       formData.append("documentTypeId", uploadForm.documentTypeId);
       formData.append("classification", uploadForm.classification);
       formData.append("changeNotes", uploadForm.changeNotes);
+      formData.append("documentDate", uploadForm.documentDate);
+
+      if (uploadForm.expiredAt) {
+        formData.append("expiredAt", uploadForm.expiredAt);
+      }
 
       formData.append("workspaceType", uploadForm.workspaceType);
 
@@ -469,6 +474,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
         changeNotes: "",
         workspaceType: "PERSONAL",
         departmentId: "",
+        documentDate: "",
+        expiredAt: "",
       });
 
       alert("Dokumen berhasil diunggah!");
@@ -490,482 +497,89 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   >([]);
 
   const handleOpenDetail = async (document: DocumentItem) => {
-    const token = sessionStorage.getItem("edw_access_token");
+    openVersionManagement(document.id);
+  };
 
-    if (!token) {
-      alert("Sesi login tidak ditemukan.");
-      return;
-    }
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    try {
-      const response = await fetch(`${API_URL}/documents/${document.id}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error(`Gagal mengambil detail dokumen (${response.status})`);
-      }
-
-      const result = await response.json();
-
-      console.log("VERSION CHECK:", result.versions);
-
-      setSelectedDocument(result);
-      setIsDetailModalOpen(true);
-
-      // Daftar penerima dimuat saat tombol Bagikan pada versi diklik
-      setDocumentShares([]);
-    } catch (error) {
-      console.error("Gagal mengambil detail dokumen:", error);
-      alert(
-        error instanceof Error ? error.message : "Gagal memuat detail dokumen.",
-      );
+  const backFromDocumentDetail = () => {
+    if (window.history.state?.documentDetail) window.history.back();
+    else {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("documentDetail");
+      window.history.replaceState({}, "", url);
+      setDocumentDetailId(null);
+      setSelectedDocument(null);
     }
   };
 
-  // Mengambil daftar pengguna yang sudah menerima akses dokumen
-
-  // Mengambil daftar pengguna yang sudah menerima akses pada versi tertentu
-  const loadDocumentShares = async (documentId: string, versionId: string) => {
-    const token = sessionStorage.getItem("edw_access_token");
-    if (!token) return;
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    setIsLoadingShares(true);
-    setShareError(null);
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${documentId}/versions/${versionId}/shares`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(
-          result?.message || "Gagal mengambil daftar penerima dokumen.",
-        );
-      }
-
-      setDocumentShares(result?.data ?? []);
-    } catch (error) {
-      setDocumentShares([]);
-      setShareError(
-        error instanceof Error
-          ? error.message
-          : "Gagal mengambil daftar penerima.",
-      );
-    } finally {
-      setIsLoadingShares(false);
-    }
+  const openVersionManagement = (documentId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("versionManagement", documentId);
+    window.history.pushState({ versionManagement: documentId }, "", url);
+    versionManagementHistoryEntry.current = true;
+    setVersionManagementDocumentId(documentId);
+    setIsDetailModalOpen(false);
   };
 
-  // Mencari pengguna aktif dengan role USER
-  const searchShareRecipients = async (keyword: string) => {
-    const search = keyword.trim();
-
-    if (search.length < 2) {
-      setShareRecipients([]);
+  const backFromVersionManagement = () => {
+    if (versionManagementHistoryEntry.current) {
+      versionManagementHistoryEntry.current = false;
+      window.history.back();
       return;
     }
-
-    const token = sessionStorage.getItem("edw_access_token");
-    if (!token || !selectedDocument) return;
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    setIsSearchingRecipients(true);
-    setShareError(null);
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}/share-recipients?search=${encodeURIComponent(search)}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(result?.message || "Gagal mencari pengguna.");
-      }
-
-      setShareRecipients(result?.data ?? []);
-    } catch (error) {
-      setShareError(
-        error instanceof Error ? error.message : "Gagal mencari pengguna.",
-      );
-    } finally {
-      setIsSearchingRecipients(false);
-    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete("versionManagement");
+    window.history.replaceState({}, "", url);
+    setVersionManagementDocumentId(null);
   };
 
-  // Menambahkan pengguna ke daftar penerima dokumen
-
-  // Membagikan versi dokumen kepada pengguna terpilih
-  const handleShareSelectedRecipients = async () => {
-    if (
-      !selectedDocument ||
-      !selectedShareVersionId ||
-      selectedRecipients.length === 0
-    ) {
-      return;
-    }
-
-    const token = sessionStorage.getItem("edw_access_token");
-    if (!token) {
-      setShareError("Sesi login tidak ditemukan. Silakan login kembali.");
-      return;
-    }
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    setIsSavingShares(true);
-    setShareError(null);
-    setShareSuccess(null);
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}/versions/${selectedShareVersionId}/shares`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            userIds: selectedRecipients.map((recipient) => recipient.id),
-          }),
-        },
+  useEffect(() => {
+    const syncVersionManagementUrl = () => {
+      const documentId = new URLSearchParams(window.location.search).get(
+        "versionManagement",
       );
+      versionManagementHistoryEntry.current = Boolean(documentId);
+      setVersionManagementDocumentId(documentId);
+    };
+    window.addEventListener("popstate", syncVersionManagementUrl);
+    return () =>
+      window.removeEventListener("popstate", syncVersionManagementUrl);
+  }, []);
 
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(result?.message || "Gagal membagikan dokumen.");
+  useEffect(() => {
+    const sync = () => {
+      const id = new URLSearchParams(window.location.search).get(
+        "documentDetail",
+      );
+      setDocumentDetailId(id);
+      if (!id) {
+        setSelectedDocument(null);
+        return;
       }
-
-      await loadDocumentShares(selectedDocument.id, selectedShareVersionId);
-
-      setSelectedRecipients([]);
-      setShareRecipients([]);
-      setShareSearchQuery("");
-      setShareSuccess(
-        "Versi dokumen berhasil dibagikan kepada pengguna terpilih.",
-      );
-    } catch (error) {
-      setShareError(
-        error instanceof Error ? error.message : "Gagal membagikan dokumen.",
-      );
-    } finally {
-      setIsSavingShares(false);
-    }
-  };
-
-  // Mencabut akses pengguna terhadap versi dokumen
-  const handleRevokeUserShare = async (recipientId: string) => {
-    if (!selectedDocument || !selectedShareVersionId) return;
-
-    const confirmed = window.confirm(
-      "Cabut akses pengguna ini terhadap versi dokumen yang dipilih?",
-    );
-
-    if (!confirmed) return;
-
-    const token = sessionStorage.getItem("edw_access_token");
-    if (!token) {
-      setShareError("Sesi login tidak ditemukan. Silakan login kembali.");
-      return;
-    }
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    setIsSavingShares(true);
-    setShareError(null);
-    setShareSuccess(null);
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}/versions/${selectedShareVersionId}/shares/${recipientId}`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(result?.message || "Gagal mencabut akses pengguna.");
-      }
-
-      await loadDocumentShares(selectedDocument.id, selectedShareVersionId);
-
-      setShareSuccess("Akses pengguna pada versi ini berhasil dicabut.");
-    } catch (error) {
-      setShareError(
-        error instanceof Error
-          ? error.message
-          : "Gagal mencabut akses pengguna.",
-      );
-    } finally {
-      setIsSavingShares(false);
-    }
-  };
-
-  const handleToggleShareAll = async () => {
-    if (!selectedDocument || !selectedShareVersionId || !canManageShareAll) {
-      return;
-    }
-
-    const selectedShareVersion = selectedDocument.versions?.find(
-      (version) => version.id === selectedShareVersionId,
-    );
-
-    if (!selectedShareVersion) {
-      setShareError("Versi dokumen tidak ditemukan.");
-      return;
-    }
-
-    const isCurrentlyShared = Boolean(selectedShareVersion.sharedToAllAt);
-
-    const confirmed = window.confirm(
-      isCurrentlyShared
-        ? "Cabut publikasi global untuk versi ini? Akses Share to Users tetap aktif."
-        : "Publikasikan versi ini agar dapat diakses seluruh pengguna EDW?",
-    );
-
-    if (!confirmed) return;
-
-    const token = sessionStorage.getItem("edw_access_token");
-
-    if (!token) {
-      setShareError("Sesi login tidak ditemukan. Silakan login kembali.");
-      return;
-    }
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    setIsUpdatingShareAll(true);
-    setShareError(null);
-    setShareSuccess(null);
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}/versions/${selectedShareVersionId}/share-all`,
-        {
-          method: isCurrentlyShared ? "DELETE" : "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(
-          result?.message || "Gagal memperbarui publikasi global versi.",
-        );
-      }
-
-      // Ambil detail dokumen terbaru agar status versi tersinkronisasi
-      const detailResponse = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      const updatedDocument = await detailResponse.json().catch(() => null);
-
-      if (!detailResponse.ok || !updatedDocument) {
-        throw new Error(
-          "Publikasi berhasil diproses, tetapi detail dokumen gagal diperbarui.",
-        );
-      }
-
-      setSelectedDocument(updatedDocument);
-
-      setShareSuccess(
-        isCurrentlyShared
-          ? "Publikasi global versi ini berhasil dicabut."
-          : "Versi dokumen berhasil dipublikasikan untuk seluruh pengguna EDW.",
-      );
-    } catch (error) {
-      setShareError(
-        error instanceof Error
-          ? error.message
-          : "Gagal memperbarui publikasi global versi.",
-      );
-    } finally {
-      setIsUpdatingShareAll(false);
-    }
-  };
-
-  const handleMarkObsolete = async () => {
-    if (!selectedDocument || !selectedVersion || !canMarkObsolete) return;
-
-    const reason = obsoleteReason.trim();
-
-    if (!reason) {
-      setObsoleteError("Alasan Obsolete wajib diisi.");
-      return;
-    }
-
-    const token = sessionStorage.getItem("edw_access_token");
-
-    if (!token) {
-      setObsoleteError("Sesi login tidak ditemukan. Silakan login kembali.");
-      return;
-    }
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    setIsMarkingObsolete(true);
-    setObsoleteError(null);
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}/versions/${selectedVersion.id}/obsolete`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ reason }),
-        },
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          result.message || "Gagal menetapkan file sebagai Obsolete.",
-        );
-      }
-
-      // Ambil ulang detail dokumen agar status seluruh versi terbaru.
-      const detailResponse = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      const updatedDocument = await detailResponse.json();
-
-      if (!detailResponse.ok) {
-        throw new Error(
-          updatedDocument.message || "Gagal memperbarui detail dokumen.",
-        );
-      }
-
-      setSelectedDocument(updatedDocument);
-
-      setIsObsoleteModalOpen(false);
-      setObsoleteReason("");
-      setSelectedVersion(null);
-
-      alert("File berhasil ditetapkan sebagai Obsolete.");
-    } catch (error) {
-      setObsoleteError(
-        error instanceof Error
-          ? error.message
-          : "Terjadi kesalahan saat menetapkan Obsolete.",
-      );
-    } finally {
-      setIsMarkingObsolete(false);
-    }
-  };
-
-  const handleDownloadVersion = async (version: DocumentVersion) => {
-    if (!selectedDocument) return;
-
-    if (version.isObsolete) {
-      alert("File Obsolete tidak dapat diunduh.");
-      return;
-    }
-
-    const token = sessionStorage.getItem("edw_access_token");
-
-    if (!token) {
-      alert("Sesi login tidak ditemukan. Silakan login kembali.");
-      return;
-    }
-
-    const API_URL =
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-
-    try {
-      const response = await fetch(
-        `${API_URL}/documents/${selectedDocument.id}/versions/${version.id}/download`,
-        {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      if (!response.ok) {
-        throw new Error(`Gagal mengunduh dokumen (${response.status}).`);
-      }
-
-      const blob = await response.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-      link.href = downloadUrl;
-      link.download = version.originalFileName;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      window.setTimeout(() => {
-        window.URL.revokeObjectURL(downloadUrl);
-      }, 1000);
-    } catch (error) {
-      console.error("Gagal mengunduh versi dokumen:", error);
-
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Terjadi kesalahan saat mengunduh dokumen.",
-      );
-    }
-  };
+      const api =
+        import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
+      void apiFetch(`${api}/documents/${id}`)
+        .then(async (response) => {
+          const body = await response.json().catch(() => null);
+          if (response.ok) setSelectedDocument(body);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("popstate", sync);
+    if (documentDetailId) sync();
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
 
   const handleUploadRevision = async () => {
+    if (!revisionDocumentDate) {
+      setRevisionError("Document Date wajib diisi.");
+      return;
+    }
+
+    if (revisionExpiredAt && revisionExpiredAt < revisionDocumentDate) {
+      setRevisionError("Expired Date tidak boleh sebelum Document Date.");
+      return;
+    }
+
     if (!selectedDocument) return;
 
     if (!revisionFile) {
@@ -986,6 +600,11 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
     const formData = new FormData();
     formData.append("file", revisionFile);
     formData.append("revisionType", revisionType);
+    formData.append("documentDate", revisionDocumentDate);
+
+    if (revisionExpiredAt) {
+      formData.append("expiredAt", revisionExpiredAt);
+    }
 
     if (revisionNotes.trim()) {
       formData.append("changeNotes", revisionNotes.trim());
@@ -993,6 +612,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
 
     setRevisionUploading(true);
     setRevisionError(null);
+    setRevisionDocumentDate("");
+    setRevisionExpiredAt("");
 
     try {
       const response = await fetch(
@@ -1152,7 +773,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   }, []);
 
   useEffect(() => {
-    if (!canUploadToAnyDepartment) return;
+    if (!canUploadToAnyDepartment || !canUploadDocument) return;
 
     const fetchDepartments = async () => {
       try {
@@ -1161,7 +782,9 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
         const API_URL =
           import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
-        const response = await apiFetch(`${API_URL}/users/departments`);
+        const response = await apiFetch(
+          `${API_URL}/users/document-upload-departments`,
+        );
 
         if (!response.ok) {
           throw new Error("Gagal mengambil daftar department.");
@@ -1178,7 +801,67 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
     };
 
     fetchDepartments();
-  }, [canUploadToAnyDepartment]);
+  }, [canUploadToAnyDepartment, canUploadDocument]);
+
+  useEffect(() => {
+    if (!isDetailModalOpen || !selectedDocument?.id) {
+      return;
+    }
+
+    let isMounted = true;
+    let isFirstLoad = true;
+
+    const fetchEditLockStatus = async () => {
+      if (isFirstLoad) {
+        setIsLoadingEditLock(true);
+      }
+
+      const API_URL =
+        import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
+
+      try {
+        const response = await apiFetch(
+          `${API_URL}/documents/${selectedDocument.id}/edit-lock`,
+          {
+            method: "GET",
+          },
+        );
+
+        if (!response.ok) {
+          throw new Error("Gagal mengambil status Edit Lock.");
+        }
+
+        const result = await response.json();
+
+        if (!isMounted) return;
+
+        setDocumentEditLock({
+          isLocked: Boolean(result?.data?.isLocked),
+          editor: result?.data?.editor ?? null,
+          expiresAt: result?.data?.expiresAt ?? null,
+        });
+      } catch (error) {
+        console.error("Gagal mengambil status Edit Lock:", error);
+      } finally {
+        if (isFirstLoad && isMounted) {
+          setIsLoadingEditLock(false);
+        }
+
+        isFirstLoad = false;
+      }
+    };
+
+    void fetchEditLockStatus();
+
+    const interval = window.setInterval(() => {
+      void fetchEditLockStatus();
+    }, 10000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(interval);
+    };
+  }, [isDetailModalOpen, selectedDocument?.id]);
 
   const workspaceInfo = {
     "my-repository": {
@@ -1197,6 +880,124 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   };
 
   const currentWorkspace = workspaceInfo[activeWorkspace];
+
+  if (versionManagementDocumentId) {
+    return (
+      <VersionManagement
+        documentId={versionManagementDocumentId}
+        user={user}
+        onBack={backFromVersionManagement}
+      />
+    );
+  }
+
+  if (documentDetailId && !isRevisionModalOpen)
+    return (
+      <div className="mx-auto max-w-5xl space-y-5">
+        <nav className="text-sm text-slate-500">
+          <button
+            type="button"
+            onClick={backFromDocumentDetail}
+            className="font-semibold text-edw-teal"
+          >
+            Document Workspace
+          </button>{" "}
+          / Detail Dokumen
+        </nav>
+        {!selectedDocument ? (
+          <div className="rounded-2xl bg-white p-10 text-center text-sm text-slate-500">
+            Memuat detail dokumen…
+          </div>
+        ) : (
+          <>
+            <header className="rounded-2xl bg-edw-navy p-6 text-white">
+              <p className="text-xs font-semibold text-edw-cyan">
+                {selectedDocument.documentNumber ||
+                  selectedDocument.documentType?.name}
+              </p>
+              <h1 className="mt-1 text-2xl font-bold">
+                {selectedDocument.title}
+              </h1>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <span className="text-sm text-slate-300">
+                  {selectedDocument.department?.name || "Tanpa departemen"}
+                </span>
+
+                <DocumentStatusBadge status={selectedDocument.status} />
+              </div>
+            </header>
+            <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
+              <div>
+                <p className="text-xs text-slate-500">Document Type</p>
+                <p className="mt-1 font-semibold">
+                  {selectedDocument.documentType?.name || "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Workspace</p>
+                <p className="mt-1 font-semibold">
+                  {selectedDocument.workspaceType || "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Versi aktif</p>
+                <p className="mt-1 font-semibold">
+                  v{selectedDocument.currentMajorVersion ?? "—"}.
+                  {selectedDocument.currentMinorVersion ?? "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Pemilik Department</p>
+                <p className="mt-1 font-semibold">
+                  {selectedDocument.department?.name || "—"}
+                </p>
+              </div>
+              {selectedDocument.description && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs text-slate-500">Deskripsi</p>
+                  <p className="mt-1 whitespace-pre-wrap">
+                    {selectedDocument.description}
+                  </p>
+                </div>
+              )}
+            </section>
+            <div className="flex flex-wrap gap-3">
+              <VersionManagementGate user={user}>
+                <button
+                  type="button"
+                  onClick={() => openVersionManagement(selectedDocument.id)}
+                  className="rounded-lg bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white"
+                >
+                  Version Management
+                </button>
+              </VersionManagementGate>
+              {canUploadSelectedRevision && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRevisionFile(null);
+                    setRevisionType("MINOR");
+                    setRevisionNotes("");
+                    setRevisionError(null);
+                    setIsRevisionModalOpen(true);
+                  }}
+                  className="rounded-lg bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white"
+                >
+                  Upload Revision
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={backFromDocumentDetail}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold"
+              >
+                Kembali
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -1506,7 +1307,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
             <div>Department</div>
             <div>Owner</div>
             <div>Last Updated</div>
-            <div className="text-left">Action</div>
+            <div className="text-left">STATUS & Action</div>
           </div>
         )}
 
@@ -1597,9 +1398,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
 
                   {/* Status & Action */}
                   <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 lg:justify-start lg:border-0 lg:pt-0">
-                    {/* <span className="inline-flex shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                      {document.status}
-                    </span> */}
+                    <DocumentStatusBadge status={document.status} />
 
                     <button
                       type="button"
@@ -1645,15 +1444,19 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                       Updated {formatDate(document.updatedAt)}
                     </p>
 
-                    <div className="mt-3 flex items-center justify-between">
-                      <span className="rounded-md bg-edw-cyan/20 px-2 py-1 text-[11px] font-semibold text-edw-teal">
-                        v{document.majorVersion}.{document.minorVersion}
-                      </span>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-edw-cyan/20 px-2 py-1 text-[11px] font-semibold text-edw-teal">
+                          v{document.majorVersion}.{document.minorVersion}
+                        </span>
+
+                        <DocumentStatusBadge status={document.status} />
+                      </div>
 
                       <button
                         type="button"
                         onClick={() => handleOpenDetail(document)}
-                        className="rounded-lg border border-edw-teal/20 px-3 py-1.5 text-xs font-semibold text-edw-teal transition hover:bg-edw-teal hover:text-white"
+                        className="shrink-0 rounded-lg border border-edw-teal/20 px-3 py-1.5 text-xs font-semibold text-edw-teal transition hover:bg-edw-teal hover:text-white"
                       >
                         Detail
                       </button>
@@ -1792,8 +1595,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   value={uploadForm.workspaceType}
                   onChange={(event) => {
                     const workspaceType = event.target.value as
-                      | "PERSONAL"
-                      | "DEPARTMENT";
+                      "PERSONAL" | "DEPARTMENT";
 
                     setUploadForm({
                       ...uploadForm,
@@ -1925,6 +1727,45 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                    Document Date <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={uploadForm.documentDate}
+                    onChange={(event) =>
+                      setUploadForm({
+                        ...uploadForm,
+                        documentDate: event.target.value,
+                      })
+                    }
+                    required
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                    Expired Date{" "}
+                    <span className="text-xs text-slate-400">(Optional)</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={uploadForm.expiredAt}
+                    onChange={(event) =>
+                      setUploadForm({
+                        ...uploadForm,
+                        expiredAt: event.target.value,
+                      })
+                    }
+                    min={uploadForm.documentDate || undefined}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                  />
+                </div>
+              </div>
+
               {/* Change Notes */}
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-slate-700">
@@ -2050,9 +1891,33 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                 <h2 className="text-base font-bold text-edw-navy sm:text-lg">
                   Document Details
                 </h2>
+
                 <p className="mt-1 text-xs text-slate-500 sm:text-sm">
                   Document information and revision history.
                 </p>
+
+                <div className="mt-3">
+                  {isLoadingEditLock ? (
+                    <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs text-slate-500">
+                      <Loader2 size={13} className="animate-spin" />
+                      Checking editing status...
+                    </div>
+                  ) : documentEditLock.isLocked ? (
+                    <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                      <span className="h-2 w-2 rounded-full bg-amber-500" />
+                      <span>
+                        <strong>Currently Editing</strong>
+                        {" by "}
+                        {documentEditLock.editor?.name || "Another user"}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <strong>Available for Editing</strong>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <button
@@ -2070,192 +1935,29 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
 
             {/* Modal Body */}
             <div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:space-y-6 sm:p-6">
-              {/* Revision History */}
-              <section>
-                <div className="mb-4 flex flex-col gap-2 sm:mb-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-edw-navy">
-                      Revision History
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Complete history of document versions.
-                    </p>
-                  </div>
-
-                  <span className="w-fit rounded-full bg-edw-cyan/20 px-3 py-1 text-xs font-semibold text-edw-teal">
-                    {selectedDocument.versions?.length || 0} Versions
-                  </span>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
-                  {/* Master Document */}
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-edw-cyan/20 text-edw-teal">
-                      <FolderOpen size={19} />
-                    </div>
-
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-edw-navy">
-                        {selectedDocument.title}
+              <VersionManagementGate user={user}>
+                <section className="rounded-xl border border-edw-cyan/40 bg-edw-cyan/10 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-edw-navy">
+                        Version Management
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Lihat revision history, protected Original File, detail
+                        versi, dan Compare Versions pada halaman khusus dokumen
+                        ini.
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => openVersionManagement(selectedDocument.id)}
+                      className="shrink-0 rounded-lg bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#116b79]"
+                    >
+                      Open Version Management
+                    </button>
                   </div>
-
-                  {/* Version Tree */}
-                  <div className="ml-3 mt-4 border-l-2 border-edw-cyan/40 pl-4 sm:ml-5 sm:pl-5">
-                    <div className="mb-4 flex items-center gap-2">
-                      <GitBranch size={14} className="shrink-0 text-edw-teal" />
-                      <span className="text-xs font-semibold text-slate-500">
-                        Revision History
-                      </span>
-                    </div>
-
-                    <div className="space-y-6">
-                      {selectedDocument.versions?.map((version, index) => (
-                        <div key={version.id} className="relative">
-                          {/* Tree Connector */}
-                          <div className="absolute -left-[21px] top-3 h-2.5 w-2.5 rounded-full border-2 border-edw-teal bg-white sm:-left-[26px]" />
-
-                          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            {/* Version Information */}
-                            <div className="flex min-w-0 items-start gap-3">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-edw-cyan/20 text-edw-teal">
-                                <FileText size={17} />
-                              </div>
-
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-bold text-edw-navy">
-                                    {version.isOriginal
-                                      ? "Original File"
-                                      : `v${version.majorVersion}.${version.minorVersion}`}
-                                  </span>
-
-                                  {version.isObsolete ? (
-                                    <span className="rounded-full bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-600">
-                                      Obsolete
-                                    </span>
-                                  ) : index === 0 ? (
-                                    <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-600">
-                                      Latest
-                                    </span>
-                                  ) : null}
-                                </div>
-
-                                <p className="mt-1 break-all text-xs leading-5 text-slate-500">
-                                  {version.originalFileName}
-                                </p>
-
-                                <div className="mt-2 space-y-1">
-                                  <p className="break-words text-xs text-slate-500">
-                                    Uploaded by:{" "}
-                                    <span className="font-medium text-slate-700">
-                                      {version.uploadedBy?.fullName ||
-                                        "Unknown"}
-                                    </span>
-                                  </p>
-
-                                  <p className="text-xs text-slate-500">
-                                    Date: {formatDate(version.createdAt)}
-                                  </p>
-
-                                  {version.changeNotes && (
-                                    <p className="break-words pt-1 text-xs leading-5 text-slate-600">
-                                      {version.changeNotes}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Action Buttons */}
-                            <div className="flex w-full shrink-0 gap-2 pl-12 sm:w-auto sm:pl-0">
-                              {!version.isObsolete &&
-                                (version.mimeType === "application/pdf" ||
-                                  version.mimeType ===
-                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document") && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewVersion(version)}
-                                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-edw-teal/20 px-3 py-2 text-xs font-semibold text-edw-teal transition hover:bg-edw-teal hover:text-white sm:flex-none"
-                                    title="View document"
-                                  >
-                                    <Eye size={14} />
-                                    {/* <span>View</span> */}
-                                  </button>
-                                )}
-
-                              {!version.isObsolete && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadVersion(version)}
-                                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-edw-teal/20 px-3 py-2 text-xs font-semibold text-edw-teal transition hover:bg-edw-teal hover:text-white sm:flex-none"
-                                  title="Download document"
-                                >
-                                  <Download size={14} />
-                                  {/* <span>Download</span> */}
-                                </button>
-                              )}
-
-                              {!version.isObsolete && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedShareVersionId(version.id);
-                                    setShareMode(null);
-
-                                    setShareError(null);
-                                    setShareSuccess(null);
-
-                                    setSelectedRecipients([]);
-                                    setShareRecipients([]);
-                                    setShareSearchQuery("");
-
-                                    setIsShareModalOpen(true);
-
-                                    void loadDocumentShares(
-                                      selectedDocument.id,
-                                      version.id,
-                                    );
-                                  }}
-                                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-edw-teal/20 px-3 py-2 text-xs font-semibold text-edw-teal transition hover:bg-edw-teal hover:text-white sm:flex-none"
-                                  title="Bagikan file atau revisi ini"
-                                >
-                                  <Share2 size={14} />
-                                  {/* <span>Bagikan</span> */}
-                                </button>
-                              )}
-
-                              {isDocumentControl && !version.isObsolete && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedVersion(version);
-                                    setObsoleteError(null);
-                                    setObsoleteReason("");
-                                    setIsObsoleteModalOpen(true);
-                                  }}
-                                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-600 hover:text-white sm:flex-none"
-                                  title="Mark this version as obsolete"
-                                >
-                                  Mark Obsolete
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-
-                      {(!selectedDocument.versions ||
-                        selectedDocument.versions.length === 0) && (
-                        <p className="py-3 text-xs text-slate-400">
-                          No revision history available.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </section>
+                </section>
+              </VersionManagementGate>
 
               {/* Upload Revision */}
               {canUploadSelectedRevision && (
@@ -2279,12 +1981,30 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
         </div>
       )}
 
-      {previewVersion && selectedDocument && (
+      {/* EDIT WORKING COPY */}
+      {editingWorkingCopy && selectedDocument && (
+        <DocumentPreview
+          documentId={selectedDocument.id}
+          documentName={selectedDocument.title}
+          versionId={editingWorkingCopy.sourceVersionId}
+          fileName={editingWorkingCopy.originalFileName}
+          mimeType={editingWorkingCopy.mimeType}
+          mode="edit"
+          temporaryCopyId={editingWorkingCopy.temporaryCopyId}
+          lockToken={editingWorkingCopy.lockToken}
+          canSubmitRevision={isDepartmentHead}
+          onClose={() => setEditingWorkingCopy(null)}
+        />
+      )}
+
+      {/* DOCUMENT PREVIEW */}
+      {!editingWorkingCopy && previewVersion && selectedDocument && (
         <DocumentPreview
           documentId={selectedDocument.id}
           versionId={previewVersion.id}
           fileName={previewVersion.originalFileName}
           mimeType={previewVersion.mimeType}
+          mode="preview"
           onClose={() => setPreviewVersion(null)}
         />
       )}
@@ -2337,8 +2057,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
       )}
 
       {isRevisionModalOpen && selectedDocument && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-edw-navy/50 p-4 backdrop-blur-sm min-h-screen">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-edw-navy/50 p-4 backdrop-blur-sm">
+          <div className="my-auto flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
               <div>
@@ -2360,16 +2080,19 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
             </div>
 
             {/* Form */}
-            <div className="space-y-5 px-6 py-5">
+
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              {/* Document */}
               <div>
                 <label className="mb-2 block text-sm font-semibold text-edw-navy">
                   Document
                 </label>
-                <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
                   {selectedDocument.title}
                 </div>
               </div>
 
+              {/* Revision Type */}
               <div>
                 <label className="mb-2 block text-sm font-semibold text-edw-navy">
                   Revision Type
@@ -2379,7 +2102,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   <button
                     type="button"
                     onClick={() => setRevisionType("MINOR")}
-                    className={`rounded-xl border px-4 py-3 text-sm font-semibold transition ${
+                    className={`rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
                       revisionType === "MINOR"
                         ? "border-edw-teal bg-edw-teal/10 text-edw-teal"
                         : "border-slate-200 text-slate-500 hover:border-edw-teal/50"
@@ -2394,7 +2117,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   <button
                     type="button"
                     onClick={() => setRevisionType("MAJOR")}
-                    className={`rounded-xl border px-4 py-3 text-sm font-semibold transition ${
+                    className={`rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
                       revisionType === "MAJOR"
                         ? "border-edw-teal bg-edw-teal/10 text-edw-teal"
                         : "border-slate-200 text-slate-500 hover:border-edw-teal/50"
@@ -2408,6 +2131,58 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                 </div>
               </div>
 
+              {/* Document Dates */}
+
+              {/* Document Validity */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-edw-navy">
+                  Document Validity
+                </label>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-500">
+                      Document Date <span className="text-red-500">*</span>
+                    </label>
+
+                    <input
+                      type="date"
+                      value={revisionDocumentDate}
+                      onChange={(event) =>
+                        setRevisionDocumentDate(event.target.value)
+                      }
+                      required
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-edw-navy outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-500">
+                      Expired Date{" "}
+                      <span className="font-normal text-slate-400">
+                        (Optional)
+                      </span>
+                    </label>
+
+                    <input
+                      type="date"
+                      value={revisionExpiredAt}
+                      onChange={(event) =>
+                        setRevisionExpiredAt(event.target.value)
+                      }
+                      min={revisionDocumentDate || undefined}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-edw-navy outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                    />
+                  </div>
+                </div>
+
+                <p className="mt-2 text-xs text-slate-400">
+                  Set the document issue date and its expiry date, if
+                  applicable.
+                </p>
+              </div>
+
+              {/* Document File */}
               <div>
                 <label className="mb-2 block text-sm font-semibold text-edw-navy">
                   Document File
@@ -2434,6 +2209,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                 )}
               </div>
 
+              {/* Change Notes */}
               <div>
                 <label className="mb-2 block text-sm font-semibold text-edw-navy">
                   Change Notes
@@ -2450,6 +2226,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   placeholder="Describe what changed in this revision..."
                   className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm text-edw-navy outline-none transition placeholder:text-slate-400 focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
                 />
+
                 <p className="mt-1 text-right text-xs text-slate-400">
                   {revisionNotes.length}/1000
                 </p>
@@ -2495,515 +2272,6 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
           </div>
         </div>
       )}
-
-      {/* Mark as Obsolete Modal */}
-      {isObsoleteModalOpen && selectedDocument && selectedVersion && (
-        <div className="fixed inset-0 z-[80] flex min-h-screen items-center justify-center bg-edw-navy/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-            {/* Header */}
-            <div className="border-b border-slate-100 px-6 py-5">
-              <h3 className="text-lg font-bold text-amber-700">
-                Mark Document as Obsolete
-              </h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Konfirmasi perubahan status dokumen.
-              </p>
-            </div>
-
-            {/* Form */}
-            <div className="space-y-4 px-6 py-5">
-              <div className="rounded-xl bg-slate-50 p-4">
-                <p className="text-xs font-semibold text-slate-500">
-                  {selectedDocument.documentNumber}
-                </p>
-
-                <p className="mt-1 text-sm font-bold text-edw-navy">
-                  {selectedDocument.title}
-                </p>
-
-                <div className="mt-3 border-t border-slate-200 pt-3">
-                  <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-700">
-                    {selectedVersion.isOriginal ? "ORIGINAL FILE" : "REVISION"}
-                  </span>
-
-                  <p className="mt-2 break-all text-sm font-semibold text-slate-700">
-                    {selectedVersion.originalFileName}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Alasan Obsolete <span className="text-red-500">*</span>
-                </label>
-
-                <textarea
-                  value={obsoleteReason}
-                  onChange={(e) => {
-                    setObsoleteReason(e.target.value);
-                    setObsoleteError(null);
-                  }}
-                  rows={4}
-                  maxLength={1000}
-                  placeholder="Masukkan alasan dokumen ditetapkan sebagai Obsolete..."
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
-                />
-
-                <p className="mt-1 text-right text-xs text-slate-400">
-                  {obsoleteReason.length}/1000
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                {selectedVersion.isOriginal ? (
-                  <>
-                    <strong>Perhatian:</strong> Original File yang ditetapkan
-                    sebagai Obsolete akan menyebabkan seluruh revision di dalam
-                    Master Document ini ikut menjadi Obsolete. Semua file dan
-                    riwayat versi tetap tersimpan, tetapi tidak dapat di-preview
-                    atau diunduh.
-                  </>
-                ) : (
-                  <>
-                    <strong>Perhatian:</strong> Hanya revision ini yang akan
-                    ditetapkan sebagai Obsolete. Original File dan revision
-                    lainnya tetap aktif dan dapat digunakan.
-                  </>
-                )}
-              </div>
-
-              {obsoleteError && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-                  {obsoleteError}
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="flex justify-end gap-3 border-t border-slate-100 px-6 py-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsObsoleteModalOpen(false);
-                  setObsoleteReason("");
-                  setObsoleteError(null);
-                }}
-                disabled={isMarkingObsolete}
-                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                Batal
-              </button>
-
-              <button
-                type="button"
-                onClick={handleMarkObsolete}
-                disabled={isMarkingObsolete || !obsoleteReason.trim()}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isMarkingObsolete ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    Processing...
-                  </>
-                ) : (
-                  "Konfirmasi Obsolete"
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Share Version Modal */}
-      {isShareModalOpen &&
-        selectedDocument &&
-        selectedShareVersionId &&
-        (() => {
-          const shareVersion = selectedDocument.versions?.find(
-            (version) => version.id === selectedShareVersionId,
-          );
-
-          if (!shareVersion) return null;
-
-          return (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/50 p-3 backdrop-blur-sm">
-              <div className="my-auto flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-                {/* Header */}
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                  <div>
-                    <h2 className="text-lg font-bold text-edw-navy">
-                      Bagikan Dokumen
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {shareVersion.isOriginal ? "Original File" : "Revision"} ·{" "}
-                      {shareVersion.originalFileName}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsShareModalOpen(false);
-                      setShareMode(null);
-                      setSelectedShareVersionId(null);
-                      setSelectedRecipients([]);
-                      setShareError(null);
-                      setShareSuccess(null);
-                    }}
-                    className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                    aria-label="Tutup modal"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
-
-                {/* Body */}
-                <div className="space-y-5 overflow-y-auto p-5">
-                  {!shareMode && (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {canManageShareAll && (
-                        <button
-                          type="button"
-                          onClick={() => setShareMode("ALL")}
-                          className="rounded-xl border border-slate-200 p-4 text-left transition hover:border-edw-teal hover:bg-edw-cyan/10"
-                        >
-                          <Globe size={24} className="mb-3 text-edw-teal" />
-                          <p className="text-sm font-bold text-edw-navy">
-                            Share to All
-                          </p>
-                          <p className="mt-1 text-xs leading-5 text-slate-500">
-                            Publikasikan versi ini kepada seluruh pengguna EDW.
-                          </p>
-                        </button>
-                      )}
-
-                      {canManageSelectedDocumentShares && (
-                        <button
-                          type="button"
-                          onClick={() => setShareMode("USERS")}
-                          className="rounded-xl border border-slate-200 p-4 text-left transition hover:border-edw-teal hover:bg-edw-cyan/10"
-                        >
-                          <Users size={24} className="mb-3 text-edw-teal" />
-                          <p className="text-sm font-bold text-edw-navy">
-                            Share to Users
-                          </p>
-                          <p className="mt-1 text-xs leading-5 text-slate-500">
-                            Berikan akses kepada pengguna tertentu.
-                          </p>
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {shareMode === "ALL" && (
-                    <div className="space-y-4">
-                      <button
-                        type="button"
-                        onClick={() => setShareMode(null)}
-                        className="text-xs font-semibold text-edw-teal hover:underline"
-                      >
-                        ← Kembali ke pilihan sharing
-                      </button>
-
-                      <div className="rounded-xl border border-slate-200 p-4">
-                        <div className="flex items-center gap-3">
-                          <Globe size={22} className="text-edw-teal" />
-                          <div>
-                            <p className="text-sm font-bold text-edw-navy">
-                              Share to All
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              Status publikasi versi ini
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="mt-4">
-                          {shareVersion.sharedToAllAt ? (
-                            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-                              Published Globally
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-500">
-                              Not Published
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={handleToggleShareAll}
-                          disabled={isUpdatingShareAll}
-                          className={`mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold transition disabled:opacity-50 ${
-                            shareVersion.sharedToAllAt
-                              ? "border border-red-200 text-red-600 hover:bg-red-50"
-                              : "bg-edw-teal text-white hover:bg-edw-teal/90"
-                          }`}
-                        >
-                          {isUpdatingShareAll && (
-                            <Loader2 size={16} className="animate-spin" />
-                          )}
-                          {shareVersion.sharedToAllAt
-                            ? "Unshare All"
-                            : "Publish to All"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {shareMode === "USERS" && (
-                    <div className="space-y-4">
-                      <button
-                        type="button"
-                        onClick={() => setShareMode(null)}
-                        className="text-xs font-semibold text-edw-teal hover:underline"
-                      >
-                        ← Kembali ke pilihan sharing
-                      </button>
-
-                      <div>
-                        <h3 className="text-sm font-bold text-edw-navy">
-                          Share to Users
-                        </h3>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Pilih pengguna yang akan mendapatkan akses ke versi
-                          ini.
-                        </p>
-                      </div>
-
-                      {/* Search Recipient */}
-                      <div className="relative">
-                        <Search
-                          size={16}
-                          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                        />
-                        <input
-                          type="text"
-                          value={shareSearchQuery}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setShareSearchQuery(value);
-                            setShareError(null);
-                            setShareSuccess(null);
-
-                            if (value.trim().length >= 2) {
-                              void searchShareRecipients(value);
-                            } else {
-                              setShareRecipients([]);
-                            }
-                          }}
-                          placeholder="Cari nama, email, atau nomor pegawai..."
-                          className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
-                        />
-                      </div>
-
-                      {isSearchingRecipients && (
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          <Loader2 size={14} className="animate-spin" />
-                          Mencari pengguna...
-                        </div>
-                      )}
-
-                      {/* Search Results */}
-                      {shareRecipients.length > 0 && (
-                        <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-slate-100 p-2">
-                          {shareRecipients.map((recipient) => {
-                            const alreadyShared = documentShares.some(
-                              (share) =>
-                                share.sharedWithUserId === recipient.id,
-                            );
-
-                            const isSelected = selectedRecipients.some(
-                              (item) => item.id === recipient.id,
-                            );
-
-                            return (
-                              <label
-                                key={recipient.id}
-                                className={`flex cursor-pointer items-center gap-3 rounded-lg p-3 transition ${
-                                  alreadyShared
-                                    ? "cursor-not-allowed bg-slate-50 opacity-60"
-                                    : isSelected
-                                      ? "bg-edw-cyan/20"
-                                      : "hover:bg-slate-50"
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  disabled={alreadyShared}
-                                  onChange={(event) => {
-                                    if (event.target.checked) {
-                                      setSelectedRecipients((previous) => [
-                                        ...previous,
-                                        recipient,
-                                      ]);
-                                    } else {
-                                      setSelectedRecipients((previous) =>
-                                        previous.filter(
-                                          (item) => item.id !== recipient.id,
-                                        ),
-                                      );
-                                    }
-                                  }}
-                                  className="h-4 w-4 accent-edw-teal"
-                                />
-
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate text-sm font-semibold text-edw-navy">
-                                    {recipient.fullName}
-                                  </p>
-                                  <p className="truncate text-xs text-slate-500">
-                                    {recipient.employeeNo} · {recipient.email}
-                                  </p>
-                                  {recipient.department?.name && (
-                                    <p className="mt-1 text-xs text-slate-400">
-                                      {recipient.department.name}
-                                    </p>
-                                  )}
-                                </div>
-
-                                {alreadyShared && (
-                                  <span className="text-[10px] font-semibold text-emerald-600">
-                                    Sudah dibagikan
-                                  </span>
-                                )}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {shareSearchQuery.trim().length >= 2 &&
-                        !isSearchingRecipients &&
-                        shareRecipients.length === 0 && (
-                          <p className="py-2 text-center text-xs text-slate-400">
-                            Pengguna tidak ditemukan.
-                          </p>
-                        )}
-
-                      {/* Selected Recipients */}
-                      {selectedRecipients.length > 0 && (
-                        <div className="rounded-lg bg-edw-cyan/10 p-3">
-                          <p className="mb-2 text-xs font-semibold text-edw-navy">
-                            Pengguna Terpilih ({selectedRecipients.length})
-                          </p>
-
-                          <div className="flex flex-wrap gap-2">
-                            {selectedRecipients.map((recipient) => (
-                              <span
-                                key={recipient.id}
-                                className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs text-edw-navy"
-                              >
-                                {recipient.fullName}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedRecipients((previous) =>
-                                      previous.filter(
-                                        (item) => item.id !== recipient.id,
-                                      ),
-                                    )
-                                  }
-                                  className="text-slate-500 hover:text-red-600"
-                                >
-                                  <X size={13} />
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={handleShareSelectedRecipients}
-                            disabled={isSavingShares}
-                            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-edw-teal px-4 py-2.5 text-xs font-semibold text-white hover:bg-edw-teal/90 disabled:opacity-50"
-                          >
-                            {isSavingShares && (
-                              <Loader2 size={14} className="animate-spin" />
-                            )}
-                            Bagikan ke Pengguna Terpilih
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Existing Shares */}
-                      <div className="border-t border-slate-100 pt-4">
-                        <div className="mb-3 flex items-center justify-between">
-                          <h4 className="text-xs font-bold text-edw-navy">
-                            Pengguna dengan Akses
-                          </h4>
-                          <span className="rounded-full bg-edw-cyan/20 px-2.5 py-1 text-[10px] font-semibold text-edw-teal">
-                            {documentShares.length} Pengguna
-                          </span>
-                        </div>
-
-                        {isLoadingShares ? (
-                          <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
-                            <Loader2 size={14} className="animate-spin" />
-                            Memuat daftar penerima...
-                          </div>
-                        ) : documentShares.length > 0 ? (
-                          <div className="space-y-2">
-                            {documentShares.map((share) => (
-                              <div
-                                key={share.id}
-                                className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-3"
-                              >
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-edw-navy">
-                                    {share.sharedWith.fullName}
-                                  </p>
-                                  <p className="truncate text-xs text-slate-500">
-                                    {share.sharedWith.employeeNo} ·{" "}
-                                    {share.sharedWith.email}
-                                  </p>
-                                  <p className="mt-1 text-[10px] text-slate-400">
-                                    Dibagikan oleh {share.sharedBy.fullName}
-                                  </p>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleRevokeUserShare(
-                                      share.sharedWithUserId,
-                                    )
-                                  }
-                                  disabled={isSavingShares}
-                                  className="shrink-0 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                                >
-                                  Cabut Akses
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="py-4 text-center text-xs text-slate-400">
-                            Belum ada pengguna yang menerima akses untuk versi
-                            ini.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {shareError && (
-                    <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
-                      {shareError}
-                    </p>
-                  )}
-
-                  {shareSuccess && (
-                    <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
-                      {shareSuccess}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
     </div>
   );
 }

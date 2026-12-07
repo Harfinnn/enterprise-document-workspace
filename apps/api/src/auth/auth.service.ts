@@ -6,6 +6,9 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 
+import { mkdir, writeFile, unlink } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
+
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -403,6 +406,7 @@ export class AuthService {
         id: true,
         employeeNo: true,
         fullName: true,
+        profileImageUrl: true,
         email: true,
         departmentId: true,
         phoneNumber: true,
@@ -445,6 +449,7 @@ export class AuthService {
       id: user.id,
       employeeNo: user.employeeNo,
       fullName: user.fullName,
+      profileImageUrl: user.profileImageUrl,
       email: user.email,
       departmentId: user.departmentId,
       department: user.department?.name ?? null,
@@ -469,6 +474,165 @@ export class AuthService {
           ),
         ),
       ],
+    };
+  }
+
+  private async removeProfilePhotoFile(photoUrl: string | null) {
+    if (!photoUrl?.startsWith('/uploads/profile-images/')) {
+      return;
+    }
+
+    const fileName = photoUrl.replace('/uploads/profile-images/', '');
+
+    // Hanya izinkan nama file UUID dengan ekstensi gambar.
+    if (!/^[0-9a-f-]+\.(jpg|png|webp)$/i.test(fileName)) {
+      return;
+    }
+
+    const storageRoot = resolve(
+      process.cwd(),
+      'storage',
+      'public',
+      'profile-images',
+    );
+
+    const filePath = resolve(storageRoot, fileName);
+
+    if (filePath !== storageRoot && filePath.startsWith(storageRoot + sep)) {
+      await unlink(filePath).catch(() => undefined);
+    }
+  }
+
+  async uploadProfilePhoto(userId: string, file: Express.Multer.File) {
+    if (!file?.buffer || file.size === 0) {
+      throw new BadRequestException('File foto tidak valid.');
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      throw new BadRequestException('Ukuran foto maksimal 5 MB.');
+    }
+
+    const mimeExtensions: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+    };
+
+    const extension = mimeExtensions[file.mimetype];
+
+    if (!extension) {
+      throw new BadRequestException('Format foto harus JPEG, PNG, atau WebP.');
+    }
+
+    // Validasi signature / magic bytes.
+    const buffer = file.buffer;
+
+    const isJpeg =
+      file.mimetype === 'image/jpeg' &&
+      buffer.length >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff;
+
+    const isPng =
+      file.mimetype === 'image/png' &&
+      buffer.length >= 8 &&
+      buffer
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+    const isWebp =
+      file.mimetype === 'image/webp' &&
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString() === 'RIFF' &&
+      buffer.subarray(8, 12).toString() === 'WEBP';
+
+    if (!isJpeg && !isPng && !isWebp) {
+      throw new BadRequestException(
+        'Isi file tidak sesuai dengan format gambar.',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        profileImageUrl: true,
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Pengguna tidak ditemukan.');
+    }
+
+    const storageDirectory = join(
+      process.cwd(),
+      'storage',
+      'public',
+      'profile-images',
+    );
+
+    await mkdir(storageDirectory, { recursive: true });
+
+    const fileName = `${randomUUID()}.${extension}`;
+    const absolutePath = join(storageDirectory, fileName);
+    const photoUrl = `/uploads/profile-images/${fileName}`;
+
+    try {
+      await writeFile(absolutePath, buffer, { flag: 'wx' });
+
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          profileImageUrl: photoUrl,
+        },
+      });
+    } catch (error) {
+      await unlink(absolutePath).catch(() => undefined);
+      throw error;
+    }
+
+    // Hapus foto lama setelah foto baru berhasil disimpan.
+    await this.removeProfilePhotoFile(user.profileImageUrl);
+
+    return {
+      message: 'Foto profil berhasil diperbarui.',
+      profileImageUrl: photoUrl,
+    };
+  }
+
+  async deleteProfilePhoto(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        profileImageUrl: true,
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Pengguna tidak ditemukan.');
+    }
+
+    if (!user.profileImageUrl) {
+      return {
+        message: 'Pengguna belum memiliki foto profil.',
+        profileImageUrl: null,
+      };
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        profileImageUrl: null,
+      },
+    });
+
+    await this.removeProfilePhotoFile(user.profileImageUrl);
+
+    return {
+      message: 'Foto profil berhasil dihapus.',
+      profileImageUrl: null,
     };
   }
 

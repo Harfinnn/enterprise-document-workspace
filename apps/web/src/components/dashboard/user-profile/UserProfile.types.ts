@@ -1,8 +1,8 @@
-
 import type { DashboardUser } from "../dashboard.types";
 
 export interface UserProfileProps {
   user: DashboardUser;
+  onUserUpdate?: (user: Partial<DashboardUser>) => void;
 }
 
 export interface PhoneProfileData {

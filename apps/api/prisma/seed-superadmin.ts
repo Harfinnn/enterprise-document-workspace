@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { AuthorizationStateLockService } from "../src/authorization/services/authorization-state-lock.service.js";
 import * as bcrypt from "bcryptjs";
 
 const connectionString = process.env.DATABASE_URL;
@@ -47,25 +48,44 @@ async function main() {
 
     const passwordHash: string = await bcrypt.hash(password, 12);
 
-    const user = await prisma.user.create({
-      data: {
-        fullName,
-        email,
-        passwordHash,
-        isActive: true,
-        emailVerifiedAt: null,
-        userRoles: {
-          create: {
-            roleId: role.id,
+    const user = await prisma.$transaction(async (tx) => {
+      await AuthorizationStateLockService.acquire(tx, {
+        operation: 'seed.create_superadmin',
+      });
+      const createdUser = await tx.user.create({
+        data: {
+          fullName,
+          email,
+          passwordHash,
+          isActive: true,
+          emailVerifiedAt: null,
+          userRoles: {
+            create: {
+              roleId: role.id,
+            },
           },
         },
-      },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        isActive: true,
-      },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          isActive: true,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          action: "ADMIN_BOOTSTRAPPED",
+          entityType: "USER",
+          entityId: createdUser.id,
+          metadata: {
+            roleCode: role.code,
+            email,
+            outcome: "SUCCEEDED",
+            source: "seed-superadmin",
+          },
+        },
+      });
+      return createdUser;
     });
 
     console.log("Superadmin berhasil dibuat:");

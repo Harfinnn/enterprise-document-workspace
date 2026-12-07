@@ -9,9 +9,14 @@ import {
   Patch,
   Req,
   UseGuards,
+  UploadedFile,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
 
 import type { Request } from 'express';
+
+import { FileInterceptor } from '@nestjs/platform-express';
 
 import { Throttle } from '@nestjs/throttler';
 
@@ -116,6 +121,54 @@ export class AuthController {
       message: 'Profil berhasil diambil.',
       user: profile,
     };
+  }
+
+  // ==========================================
+  // UPLOAD PROFILE PHOTO
+  // ==========================================
+
+  @Post('profile/photo')
+  @UseGuards(JwtAuthGuard)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 5 * 1024 * 1024,
+        files: 1,
+      },
+      fileFilter: (_req, file, callback) => {
+        const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+        if (!allowedMimeTypes.includes(file.mimetype)) {
+          callback(
+            new BadRequestException('Format foto harus JPEG, PNG, atau WebP.'),
+            false,
+          );
+          return;
+        }
+
+        callback(null, true);
+      },
+    }),
+  )
+  async uploadProfilePhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Foto profil wajib dipilih.');
+    }
+
+    return this.authService.uploadProfilePhoto(user.id, file);
+  }
+
+  // ==========================================
+  // DELETE PROFILE PHOTO
+  // ==========================================
+
+  @Delete('profile/photo')
+  @UseGuards(JwtAuthGuard)
+  async deleteProfilePhoto(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.deleteProfilePhoto(user.id);
   }
 
   // ==========================================
@@ -369,6 +422,7 @@ export class AuthController {
     return this.accountActivationService.activate(dto.token, dto.newPassword, {
       ipAddress: request.ip,
       userAgent: request.headers['user-agent'],
+      requestId: request.get('x-request-id') ?? undefined,
     });
   }
 

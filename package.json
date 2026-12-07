@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "edw",
   "version": "1.0.0",
   "private": true,
@@ -9,5 +9,8 @@
     "build:web": "pnpm --filter @edw/web build",
     "build:api": "pnpm --filter @edw/api build"
   },
-  "packageManager": "pnpm@12.21.0"
+  "packageManager": "pnpm@12.21.0",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
 }

@@ -1,6 +1,6 @@
 import { UserCircle } from "lucide-react";
 
-import { getNavigationByRole } from "./dashboard.navigation";
+import { getNavigationForUser } from "./dashboard.navigation";
 import type { DashboardUser, WorkspaceRole } from "./dashboard.types";
 
 interface DashboardOverviewProps {
@@ -92,9 +92,10 @@ export default function DashboardOverview({
   const role = getPrimaryRole(user);
   const content = overviewContent[role];
 
-  const navigation = getNavigationByRole(role).filter(
-    (item) => item.key !== "overview",
-  );
+  const navigation = getNavigationForUser(
+    user.roles.map((userRole) => userRole.code),
+    user.permissions,
+  ).filter((item) => item.key !== "overview");
 
   const quickAccess = navigation.slice(0, 3);
 

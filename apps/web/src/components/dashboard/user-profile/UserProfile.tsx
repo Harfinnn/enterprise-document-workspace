@@ -1,4 +1,11 @@
-import { useId, useEffect, useCallback, useState, type ReactNode } from "react";
+import {
+  useId,
+  useEffect,
+  useCallback,
+  useState,
+  useRef,
+  type ReactNode,
+} from "react";
 
 import axios from "axios";
 
@@ -23,6 +30,8 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  Camera,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -262,7 +271,7 @@ function validateProfile(fullName: string, email: string, phone: string) {
   return "";
 }
 
-export default function UserProfile({ user }: UserProfileProps) {
+export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
   const [editing, setEditing] = useState(false);
 
   const [fullName, setFullName] = useState(user.fullName);
@@ -304,6 +313,17 @@ export default function UserProfile({ user }: UserProfileProps) {
   const [resendLoading, setResendLoading] = useState(false);
 
   const [profileLoading, setProfileLoading] = useState(false);
+
+  const [profileImageUrl, setProfileImageUrl] = useState<string | null>(
+    user.profileImageUrl ?? null,
+  );
+
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoDeleting, setPhotoDeleting] = useState(false);
+  const [photoMessage, setPhotoMessage] = useState("");
+  const [photoError, setPhotoError] = useState("");
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [phoneProfile, setPhoneProfile] = useState<PhoneProfileData>({
     phoneNumber: null,
@@ -413,6 +433,107 @@ export default function UserProfile({ user }: UserProfileProps) {
       }
     } finally {
       setProfileSaving(false);
+    }
+  };
+
+  const handleUploadPhoto = async (file?: File) => {
+    if (!file) return;
+
+    setPhotoError("");
+    setPhotoMessage("");
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+
+    if (!allowedTypes.includes(file.type)) {
+      setPhotoError("Format foto harus JPG, PNG, atau WebP.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setPhotoError("Ukuran foto maksimal 5 MB.");
+      return;
+    }
+
+    const token = sessionStorage.getItem("edw_access_token");
+
+    if (!token) {
+      setPhotoError("Sesi login berakhir. Silakan login kembali.");
+      return;
+    }
+
+    try {
+      setPhotoUploading(true);
+
+      const response = await UserProfileService.uploadProfilePhoto(token, file);
+
+      const imageUrl = response.data.profileImageUrl ?? response.data.url;
+
+      if (!imageUrl) {
+        throw new Error("URL foto profil tidak ditemukan.");
+      }
+
+      setProfileImageUrl(imageUrl);
+
+      onUserUpdate?.({
+        profileImageUrl: imageUrl,
+      });
+
+      setPhotoMessage("Foto profil berhasil diperbarui.");
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        setPhotoError(
+          err.response?.data?.message || "Gagal mengunggah foto profil.",
+        );
+      } else {
+        setPhotoError(
+          err instanceof Error ? err.message : "Terjadi kesalahan.",
+        );
+      }
+    } finally {
+      setPhotoUploading(false);
+
+      if (photoInputRef.current) {
+        photoInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleDeletePhoto = async () => {
+    const token = sessionStorage.getItem("edw_access_token");
+
+    if (!token) {
+      setPhotoError("Sesi login berakhir. Silakan login kembali.");
+      return;
+    }
+
+    if (!window.confirm("Apakah Anda yakin ingin menghapus foto profil?")) {
+      return;
+    }
+
+    try {
+      setPhotoDeleting(true);
+      setPhotoError("");
+      setPhotoMessage("");
+
+      await UserProfileService.deleteProfilePhoto(token);
+
+      setProfileImageUrl(null);
+
+      onUserUpdate?.({
+        profileImageUrl: null,
+      });
+
+      setPhotoMessage("Foto profil berhasil dihapus.");
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        setPhotoError(
+          err.response?.data?.message || "Gagal menghapus foto profil.",
+        );
+      } else {
+        setPhotoError("Terjadi kesalahan saat menghapus foto.");
+      }
+    } finally {
+      setPhotoDeleting(false);
     }
   };
 
@@ -678,6 +799,7 @@ export default function UserProfile({ user }: UserProfileProps) {
 
       const response = await UserProfileService.getCurrentProfile(token);
       const profile = response.data.user;
+      setProfileImageUrl(profile.profileImageUrl ?? null);
 
       setPhoneProfile({
         phoneNumber: profile.phoneNumber ?? null,
@@ -834,13 +956,59 @@ export default function UserProfile({ user }: UserProfileProps) {
           <div className="-mt-14 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end sm:gap-5">
               <div className="relative w-fit shrink-0">
-                <div className="flex h-28 w-28 items-center justify-center rounded-3xl border-4 border-white bg-teal-50 text-3xl font-bold text-edw-teal shadow-lg">
-                  {initials || <UserRound size={36} />}
+                <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-teal-50 text-3xl font-bold text-edw-teal shadow-lg">
+                  {profileImageUrl ? (
+                    <img
+                      src={
+                        UserProfileService.getProfilePhotoUrl(
+                          profileImageUrl,
+                        ) ?? ""
+                      }
+                      alt="Profile"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    initials || <UserRound size={36} />
+                  )}
                 </div>
 
-                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-emerald-500">
-                  <span className="h-2 w-2 rounded-full bg-white" />
-                </span>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => handleUploadPhoto(e.target.files?.[0])}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  disabled={photoUploading || photoDeleting}
+                  title="Upload foto profil"
+                  className="absolute -bottom-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-edw-teal text-white shadow-md transition hover:bg-teal-700 disabled:opacity-50"
+                >
+                  {photoUploading ? (
+                    <LoaderCircle size={16} className="animate-spin" />
+                  ) : (
+                    <Camera size={16} />
+                  )}
+                </button>
+
+                {profileImageUrl && (
+                  <button
+                    type="button"
+                    onClick={handleDeletePhoto}
+                    disabled={photoUploading || photoDeleting}
+                    title="Hapus foto profil"
+                    className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-red-500 text-white shadow-md transition hover:bg-red-600 disabled:opacity-50"
+                  >
+                    {photoDeleting ? (
+                      <LoaderCircle size={13} className="animate-spin" />
+                    ) : (
+                      <Trash2 size={13} />
+                    )}
+                  </button>
+                )}
               </div>
 
               <div className="min-w-0 sm:pb-0">
@@ -866,6 +1034,15 @@ export default function UserProfile({ user }: UserProfileProps) {
             </div>
           </div>
         </div>
+        {(photoError || photoMessage) && (
+          <Notice
+            tone={photoError ? "error" : "success"}
+            icon={photoError ? AlertCircle : BadgeCheck}
+            role="status"
+          >
+            {photoError || photoMessage}
+          </Notice>
+        )}
       </section>
 
       {saved && (

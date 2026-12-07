@@ -65,6 +65,13 @@ export class DepartmentsController {
     );
   }
 
+  @Get('workflow-options')
+  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequirePermissions('approval.workflow.manage')
+  getWorkflowOptions() {
+    return this.departmentsService.getWorkflowOptions();
+  }
+
   @Get(':id')
   @RequirePermissions('department.read')
   findOne(@Param('id', ParseUUIDPipe) id: string) {

@@ -90,6 +90,7 @@ export class RegistrationController {
     @CurrentUser() user: { id: string },
     @Ip() ipAddress: string,
     @Headers('user-agent') userAgent?: string,
+    @Headers('x-request-id') requestId?: string,
   ) {
     return this.registrationService.approve(
       id,
@@ -98,6 +99,7 @@ export class RegistrationController {
       {
         ipAddress,
         userAgent,
+        requestId,
       },
     );
   }

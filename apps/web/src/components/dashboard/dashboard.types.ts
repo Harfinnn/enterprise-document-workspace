@@ -17,6 +17,7 @@ export type WorkspaceType =
 export interface DashboardUser {
   id: string;
   fullName: string;
+  profileImageUrl?: string | null;
   email: string;
   employeeNo?: string | null;
 
@@ -43,6 +44,7 @@ export interface NavigationItem {
   key: string;
 
   allowedRoles?: WorkspaceRole[];
+  requiredPermissions?: string[];
 }
 
 export interface WorkspaceConfig {

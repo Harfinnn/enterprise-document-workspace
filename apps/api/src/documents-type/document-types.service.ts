@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   BadRequestException,
@@ -82,7 +81,7 @@ export class DocumentTypesService {
           _count: {
             select: {
               documents: true,
-              workflows: true,
+              workflowMappings: true,
             },
           },
         },
@@ -97,7 +96,13 @@ export class DocumentTypesService {
     ]);
 
     return {
-      data: documentTypes,
+      data: documentTypes.map((item) => ({
+        ...item,
+        _count: {
+          documents: item._count.documents,
+          workflows: item._count.workflowMappings,
+        },
+      })),
       meta: {
         page,
         limit,
@@ -112,6 +117,20 @@ export class DocumentTypesService {
     };
   }
 
+  async getWorkflowOptions() {
+    const documentTypes = await this.prisma.documentType.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+      },
+    });
+
+    return { data: documentTypes };
+  }
+
   async findOne(id: string) {
     const documentType = await this.prisma.documentType.findUnique({
       where: { id },
@@ -119,7 +138,7 @@ export class DocumentTypesService {
         _count: {
           select: {
             documents: true,
-            workflows: true,
+            workflowMappings: true,
           },
         },
       },
@@ -129,21 +148,24 @@ export class DocumentTypesService {
       throw new NotFoundException('Tipe dokumen tidak ditemukan.');
     }
 
-    return { data: documentType };
+    return {
+      data: {
+        ...documentType,
+        _count: {
+          documents: documentType._count.documents,
+          workflows: documentType._count.workflowMappings,
+        },
+      },
+    };
   }
 
-  async create(
-    dto: CreateDocumentTypeDto,
-    metadata: DocumentTypeMetadata,
-  ) {
+  async create(dto: CreateDocumentTypeDto, metadata: DocumentTypeMetadata) {
     const code = dto.code.trim().toUpperCase();
     const name = dto.name.trim();
     const description = dto.description?.trim() || null;
 
     if (!code || !name) {
-      throw new BadRequestException(
-        'Kode dan nama tipe dokumen wajib diisi.',
-      );
+      throw new BadRequestException('Kode dan nama tipe dokumen wajib diisi.');
     }
 
     const existing = await this.prisma.documentType.findUnique({
@@ -151,9 +173,7 @@ export class DocumentTypesService {
     });
 
     if (existing) {
-      throw new ConflictException(
-        'Kode tipe dokumen sudah digunakan.',
-      );
+      throw new ConflictException('Kode tipe dokumen sudah digunakan.');
     }
 
     const documentType = await this.prisma.documentType.create({
@@ -203,9 +223,7 @@ export class DocumentTypesService {
       const code = dto.code.trim().toUpperCase();
 
       if (!code) {
-        throw new BadRequestException(
-          'Kode tipe dokumen tidak boleh kosong.',
-        );
+        throw new BadRequestException('Kode tipe dokumen tidak boleh kosong.');
       }
 
       const existing = await this.prisma.documentType.findFirst({
@@ -216,9 +234,7 @@ export class DocumentTypesService {
       });
 
       if (existing) {
-        throw new ConflictException(
-          'Kode tipe dokumen sudah digunakan.',
-        );
+        throw new ConflictException('Kode tipe dokumen sudah digunakan.');
       }
 
       data.code = code;
@@ -228,9 +244,7 @@ export class DocumentTypesService {
       const name = dto.name.trim();
 
       if (!name) {
-        throw new BadRequestException(
-          'Nama tipe dokumen tidak boleh kosong.',
-        );
+        throw new BadRequestException('Nama tipe dokumen tidak boleh kosong.');
       }
 
       data.name = name;
@@ -241,9 +255,7 @@ export class DocumentTypesService {
     }
 
     if (Object.keys(data).length === 0) {
-      throw new BadRequestException(
-        'Tidak ada perubahan data tipe dokumen.',
-      );
+      throw new BadRequestException('Tidak ada perubahan data tipe dokumen.');
     }
 
     const documentType = await this.prisma.documentType.update({
@@ -292,9 +304,7 @@ export class DocumentTypesService {
     }
 
     if (before.isActive === dto.isActive) {
-      throw new BadRequestException(
-        'Status tipe dokumen sudah sesuai.',
-      );
+      throw new BadRequestException('Status tipe dokumen sudah sesuai.');
     }
 
     const documentType = await this.prisma.documentType.update({

@@ -1,4 +1,10 @@
-import { useState, useEffect, type FormEvent, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import axios from "axios";
 import {
   FileText,
@@ -16,6 +22,12 @@ import {
 } from "lucide-react";
 
 import DashboardLayout from "./components/DashboardLayout";
+import {
+  apiFetch,
+  installAxiosSessionRefreshInterceptor,
+  registerProfileSyncHandler,
+  type ProfileSyncResult,
+} from "./services/api";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -41,6 +53,67 @@ interface LoginResponse {
   tokenType: string;
   expiresIn: number;
   refreshTokenExpiresAt: string;
+}
+
+function hasStoredSessionToken(): boolean {
+  return Boolean(
+    sessionStorage.getItem("edw_access_token") ||
+    sessionStorage.getItem("edw_refresh_token"),
+  );
+}
+
+function readStoredUser(): LoginResponse["user"] | null {
+  const storedUser = sessionStorage.getItem("edw_user");
+  if (!storedUser) return null;
+
+  try {
+    const user = JSON.parse(storedUser);
+    if (
+      typeof user?.id !== "string" ||
+      typeof user?.fullName !== "string" ||
+      typeof user?.email !== "string" ||
+      !Array.isArray(user.roles) ||
+      !user.roles.every(
+        (role: unknown) =>
+          typeof role === "object" &&
+          role !== null &&
+          typeof (role as { code?: unknown }).code === "string" &&
+          typeof (role as { name?: unknown }).name === "string",
+      ) ||
+      !Array.isArray(user.permissions) ||
+      !user.permissions.every(
+        (permission: unknown) => typeof permission === "string",
+      )
+    ) {
+      sessionStorage.removeItem("edw_user");
+      return null;
+    }
+
+    return user as LoginResponse["user"];
+  } catch {
+    sessionStorage.removeItem("edw_user");
+    return null;
+  }
+}
+
+function isValidProfile(user: unknown): user is LoginResponse["user"] {
+  return (
+    typeof user === "object" &&
+    user !== null &&
+    typeof (user as LoginResponse["user"]).id === "string" &&
+    typeof (user as LoginResponse["user"]).fullName === "string" &&
+    typeof (user as LoginResponse["user"]).email === "string" &&
+    typeof (user as LoginResponse["user"]).mustChangePassword === "boolean" &&
+    Array.isArray((user as LoginResponse["user"]).roles) &&
+    (user as LoginResponse["user"]).roles.every(
+      (role) =>
+        typeof role?.code === "string" && typeof role?.name === "string",
+    ) &&
+    Array.isArray((user as LoginResponse["user"]).permissions) &&
+    (user as LoginResponse["user"]).permissions.every(
+      (permission) => typeof permission === "string",
+    )
+  );
 }
 
 function App() {
@@ -101,38 +174,23 @@ function App() {
   const [dashboardUser, setDashboardUser] = useState<
     LoginResponse["user"] | null
   >(() => {
-    const storedUser = sessionStorage.getItem("edw_user");
+    if (!hasStoredSessionToken()) return null;
 
-    if (!storedUser) return null;
-
-    try {
-      const user = JSON.parse(storedUser);
-
-      if (!Array.isArray(user.permissions)) {
-        sessionStorage.removeItem("edw_user");
-        return null;
-      }
-
-      return user as LoginResponse["user"];
-    } catch {
-      sessionStorage.removeItem("edw_user");
-      return null;
-    }
+    const storedUser = readStoredUser();
+    return storedUser?.mustChangePassword ? storedUser : null;
   });
 
   // FIRST LOGIN - FORCE CHANGE PASSWORD
   const [mustChangePassword, setMustChangePassword] = useState(() => {
-    const storedUser = sessionStorage.getItem("edw_user");
-
-    if (!storedUser) return false;
-
-    try {
-      const user = JSON.parse(storedUser);
-      return user.mustChangePassword === true;
-    } catch {
-      return false;
-    }
+    return (
+      hasStoredSessionToken() && readStoredUser()?.mustChangePassword === true
+    );
   });
+
+  const [isAuthSyncing, setIsAuthSyncing] = useState(() =>
+    hasStoredSessionToken(),
+  );
+  const [profileSyncError, setProfileSyncError] = useState("");
   const [firstLoginCurrentPassword, setFirstLoginCurrentPassword] =
     useState("");
   const [firstLoginNewPassword, setFirstLoginNewPassword] = useState("");
@@ -169,17 +227,173 @@ function App() {
 
       setDashboardUser(null);
       setMustChangePassword(false);
+      setIsAuthSyncing(false);
+      setProfileSyncError("");
       setPassword("");
       setSuccess("");
       setError("Sesi Anda telah berakhir. Silakan login kembali.");
     };
 
+    const handleSessionSyncStart = () => {
+      setIsAuthSyncing(true);
+      setProfileSyncError("");
+    };
+
+    const handleProfileSyncFailed = () => {
+      setProfileSyncError(
+        "Profil belum dapat disinkronkan. Periksa koneksi lalu coba lagi.",
+      );
+      setIsAuthSyncing(true);
+    };
+
     window.addEventListener("edw:session-expired", handleSessionExpired);
+    window.addEventListener("edw:session-sync-start", handleSessionSyncStart);
+    window.addEventListener("edw:profile-sync-failed", handleProfileSyncFailed);
 
     return () => {
       window.removeEventListener("edw:session-expired", handleSessionExpired);
+      window.removeEventListener(
+        "edw:session-sync-start",
+        handleSessionSyncStart,
+      );
+      window.removeEventListener(
+        "edw:profile-sync-failed",
+        handleProfileSyncFailed,
+      );
     };
   }, []);
+
+  const applyAuthenticatedProfile = useCallback(
+    (profile: LoginResponse["user"]) => {
+      sessionStorage.setItem("edw_user", JSON.stringify(profile));
+      setDashboardUser(profile);
+      setMustChangePassword(profile.mustChangePassword);
+      setProfileSyncError("");
+      setIsAuthSyncing(false);
+    },
+    [],
+  );
+
+  const consumeProfileResponse = useCallback(
+    async (response: Response) => {
+      if (response.ok) {
+        const result = await response.json();
+        if (!isValidProfile(result?.user)) {
+          return "expired" as ProfileSyncResult;
+        }
+        applyAuthenticatedProfile(result.user);
+        return "synced" as ProfileSyncResult;
+      }
+
+      const result = await response.json().catch(() => null);
+      if (
+        response.status === 403 &&
+        result?.code === "PASSWORD_CHANGE_REQUIRED"
+      ) {
+        const cachedUser = readStoredUser();
+        if (cachedUser) setDashboardUser(cachedUser);
+        setMustChangePassword(true);
+        setIsAuthSyncing(false);
+        setProfileSyncError("");
+        return "password-change-required" as ProfileSyncResult;
+      }
+
+      if (response.status === 401) {
+        return "expired" as ProfileSyncResult;
+      }
+
+      setProfileSyncError(
+        "Profil belum dapat disinkronkan. Periksa koneksi lalu coba lagi.",
+      );
+      setIsAuthSyncing(true);
+      return "unavailable" as ProfileSyncResult;
+    },
+    [applyAuthenticatedProfile],
+  );
+
+  const syncCurrentProfile = useCallback(async () => {
+    setIsAuthSyncing(true);
+    setProfileSyncError("");
+    try {
+      const response = await apiFetch(`${API_URL}/auth/me`);
+      const result = await consumeProfileResponse(response);
+      if (result === "expired") {
+        window.dispatchEvent(new Event("edw:session-expired"));
+      }
+      return result;
+    } catch {
+      setProfileSyncError(
+        "Profil belum dapat disinkronkan. Periksa koneksi lalu coba lagi.",
+      );
+      setIsAuthSyncing(true);
+      return "unavailable" as ProfileSyncResult;
+    }
+  }, [consumeProfileResponse]);
+
+  useEffect(() => {
+    return installAxiosSessionRefreshInterceptor();
+  }, []);
+
+  useEffect(() => {
+    return registerProfileSyncHandler(async (accessToken) => {
+      setIsAuthSyncing(true);
+      setProfileSyncError("");
+      try {
+        const response = await fetch(`${API_URL}/auth/me`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        return await consumeProfileResponse(response);
+      } catch {
+        setProfileSyncError(
+          "Profil belum dapat disinkronkan. Periksa koneksi lalu coba lagi.",
+        );
+        setIsAuthSyncing(true);
+        return "unavailable";
+      }
+    });
+  }, [consumeProfileResponse]);
+
+  useEffect(() => {
+    if (activationMode || resetMode) return;
+
+    let isMounted = true;
+
+    if (!hasStoredSessionToken()) {
+      sessionStorage.removeItem("edw_user");
+      return;
+    }
+
+    const initializeSession = async () => {
+      try {
+        const response = await apiFetch(`${API_URL}/auth/me`);
+
+        if (!isMounted) return;
+
+        const result = await consumeProfileResponse(response);
+
+        if (!isMounted) return;
+
+        if (result === "expired") {
+          window.dispatchEvent(new Event("edw:session-expired"));
+        } else if (result === "unavailable") {
+          setIsAuthSyncing(true);
+        }
+      } catch {
+        if (!isMounted) return;
+
+        setProfileSyncError(
+          "Profil belum dapat disinkronkan. Periksa koneksi lalu coba lagi.",
+        );
+        setIsAuthSyncing(true);
+      }
+    };
+
+    void initializeSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activationMode, resetMode, consumeProfileResponse]);
 
   useEffect(() => {
     if (resendCountdown <= 0) return;
@@ -238,19 +452,17 @@ function App() {
         sessionStorage.setItem("edw_user", JSON.stringify(firstLoginUser));
         setDashboardUser(firstLoginUser);
         setMustChangePassword(true);
+        setIsAuthSyncing(false);
       } else {
-        // Akun normal: ambil profil lengkap beserta permission
-        const profileResponse = await axios.get(`${API_URL}/auth/me`, {
-          headers: {
-            Authorization: `Bearer ${data.accessToken}`,
-          },
-        });
-
-        const completeUser = profileResponse.data.user;
-
-        sessionStorage.setItem("edw_user", JSON.stringify(completeUser));
-        setDashboardUser(completeUser);
-        setMustChangePassword(false);
+        const profileResult = await syncCurrentProfile();
+        if (profileResult !== "synced") {
+          setError(
+            profileResult === "unavailable"
+              ? "Login berhasil, tetapi profil belum dapat disinkronkan. Coba lagi."
+              : "Sesi login tidak dapat diverifikasi. Silakan login kembali.",
+          );
+          return;
+        }
       }
 
       setSuccess(`Selamat datang, ${data.user.fullName}. Login berhasil.`);
@@ -354,18 +566,13 @@ function App() {
 
       sessionStorage.setItem("edw_access_token", data.accessToken);
       sessionStorage.setItem("edw_refresh_token", data.refreshToken);
-
-      const profileResponse = await axios.get(`${API_URL}/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${data.accessToken}`,
-        },
-      });
-
-      const completeUser = profileResponse.data.user;
-
-      sessionStorage.setItem("edw_user", JSON.stringify(completeUser));
-      setDashboardUser(completeUser);
-      setMustChangePassword(completeUser.mustChangePassword);
+      const profileResult = await syncCurrentProfile();
+      if (profileResult !== "synced") {
+        setFirstLoginError(
+          "Password berhasil diubah, tetapi profil belum dapat disinkronkan. Coba lagi.",
+        );
+        return;
+      }
 
       setFirstLoginCurrentPassword("");
       setFirstLoginNewPassword("");
@@ -469,6 +676,8 @@ function App() {
 
       setDashboardUser(null);
       setPassword("");
+      setIsAuthSyncing(false);
+      setProfileSyncError("");
       setSuccess("");
       setError("");
     }
@@ -518,6 +727,37 @@ function App() {
       setForgotLoading(false);
     }
   };
+
+  if (isAuthSyncing && !activationMode && !resetMode && !forgotMode) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <LoaderCircle
+            size={28}
+            className="mx-auto animate-spin text-edw-teal"
+          />
+          <h1 className="mt-4 text-lg font-bold text-edw-navy">
+            Menyinkronkan sesi EDW
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Memuat role dan permission terbaru sebelum membuka workspace.
+          </p>
+          {profileSyncError && (
+            <>
+              <p className="mt-4 text-sm text-red-600">{profileSyncError}</p>
+              <button
+                type="button"
+                onClick={() => void syncCurrentProfile()}
+                className="mt-5 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white hover:bg-edw-navy"
+              >
+                Coba lagi
+              </button>
+            </>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   const handleSendResetOtp = async () => {
     setOtpError("");
@@ -904,7 +1144,20 @@ function App() {
   }
 
   if (dashboardUser && !activationMode && !resetMode && !forgotMode) {
-    return <DashboardLayout user={dashboardUser} onLogout={handleLogout} />;
+    return (
+      <DashboardLayout
+        user={dashboardUser}
+        onLogout={handleLogout}
+        onUserUpdate={(updatedUser) => {
+          setDashboardUser((currentUser) => {
+            if (!currentUser) return currentUser;
+            const nextUser = { ...currentUser, ...updatedUser };
+            sessionStorage.setItem("edw_user", JSON.stringify(nextUser));
+            return nextUser;
+          });
+        }}
+      />
+    );
   }
   return (
     <main className="h-dvh w-full overflow-hidden bg-white lg:grid lg:grid-cols-[1.05fr_0.95fr]">
@@ -914,50 +1167,18 @@ function App() {
         <div className="absolute -right-20 top-40 h-72 w-72 rounded-full border border-white/10" />
         <div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-edw-teal/20 blur-3xl" />
 
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="edw-logo-float relative">
-            {/* Ring pulse */}
-            <span
-              aria-hidden="true"
-              className="edw-logo-ring pointer-events-none absolute inset-0 rounded-xl bg-edw-teal"
+        <div className="relative z-10 flex items-center">
+          {/* BRAND LOGO */}
+          <div className="relative z-10 flex shrink-0 -translate-y-20 items-center">
+            <img
+              src="/images/logoNew.png"
+              alt="EDW - Enterprise Document Workspace"
+              className="block h-auto w-60 max-w-full object-contain"
             />
-            <span
-              aria-hidden="true"
-              className="edw-logo-ring edw-logo-ring-delay pointer-events-none absolute inset-0 rounded-xl bg-edw-teal"
-            />
-
-            {/* Kotak logo */}
-            <div className="edw-logo-box relative overflow-hidden rounded-xl bg-edw-teal p-3">
-              <FileText
-                size={28}
-                strokeWidth={2}
-                className="edw-logo-icon relative z-10"
-              />
-
-              {/* Kilau cahaya */}
-              <span
-                aria-hidden="true"
-                className="edw-logo-shine pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent"
-              />
-            </div>
-          </div>
-
-          <div>
-            <h1 className="edw-logo-text text-2xl font-bold tracking-wider">
-              EDW
-            </h1>
-            <p className="edw-logo-text-sub text-xs tracking-wide text-edw-cyan">
-              ENTERPRISE DOCUMENT WORKSPACE
-            </p>
           </div>
         </div>
 
-        <div className="relative z-10 max-w-xl">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-edw-cyan/20 bg-white/5 px-4 py-2 text-xs text-edw-cyan">
-            <span className="h-2 w-2 rounded-full bg-edw-teal" />
-            Enterprise Document Management
-          </div>
-
+        <div className="relative z-10 max-w-xl -translate-y-30">
           <h2 className="text-5xl font-bold leading-tight xl:text-6xl">
             Your documents.
             <br />
@@ -986,11 +1207,6 @@ function App() {
               description="Enterprise security"
             />
           </div>
-        </div>
-
-        <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-6 text-xs text-slate-400">
-          <span>© 2026 Enterprise Document Workspace</span>
-          <span>Manage. Convert. Create. Collaborate. Secure.</span>
         </div>
       </section>
 
@@ -2055,15 +2271,6 @@ function App() {
                 </span>
                 <div className="h-px flex-1 bg-slate-200" />
               </div>
-
-              <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
-                <ShieldCheck size={16} className="text-edw-teal" />
-                Protected by EDW Authentication System
-              </div>
-
-              <p className="mt-10 text-center text-xs text-slate-400">
-                © 2026 Enterprise Document Workspace. All rights reserved.
-              </p>
             </>
           )}
         </div>

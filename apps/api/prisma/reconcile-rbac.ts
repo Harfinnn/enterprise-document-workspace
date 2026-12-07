@@ -2,6 +2,8 @@ import 'dotenv/config';
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { PERMISSION_CATALOG, SYSTEM_ROLES } from './rbac-baseline.js';
+import { AuthorizationStateLockService } from '../src/authorization/services/authorization-state-lock.service.js';
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -11,397 +13,162 @@ if (!connectionString) {
 
 const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
-
-/**
- * Reconciliation RBAC EDW
- *
- * Default     : DRY RUN
- * --apply     : Execute changes
- *
- * Role custom tidak disentuh.
- * Permission catalog tidak dihapus.
- */
-
 const applyMode = process.argv.includes('--apply');
-
-const baseline: Record<string, string[]> = {
-  IT_SUPERADMIN: [
-    // USER
-    'user.read',
-    'user.create',
-    'user.update',
-    'user.delete',
-    'user.status.manage',
-    'user.activation.manage',
-    'user.department.assign',
-    'user.role.assign',
-    'user.password.reset',
-
-    // ACCESS CONTROL
-    'role.read',
-    'role.create',
-    'role.update',
-    'role.delete',
-    'role.permission.read',
-    'role.permission.assign',
-    'permission.read',
-    'permission.create',
-    'permission.update',
-    'permission.delete',
-
-        // DOCUMENT
-    'document.read',
-    'document.read.all',
-    'document.read.department',
-    'document.read.assigned',
-    'document.create',
-    'document.upload',
-    'document.update',
-    'document.metadata.manage',
-    'document.delete',
-    'document.archive',
-    'document.restore',
-    'document.download',
-    'document.export',
-    'document.share',
-    'document.version.read',
-    'document.version.upload',
-    'document.version.manage',
-
-    // DOCUMENT TYPE
-    'document-type.read',
-    'document-type.create',
-    'document-type.update',
-
-    // WORKFLOW
-    'workflow.read',
-    'workflow.create',
-    'workflow.update',
-    'workflow.delete',
-    'workflow.manage',
-    'workflow.assign',
-    'workflow.history.read',
-
-    // SIGNATURE
-    'signature.verify',
-    'signature.config.manage',
-    'signature.provider.manage',
-
-    // CLASSIFICATION
-    'classification.read',
-    'classification.create',
-    'classification.update',
-    'classification.delete',
-    'classification.access.manage',
-
-    // DEPARTMENT
-    'department.read',
-    'department.create',
-    'department.update',
-    'department.delete',
-    'department.member.manage',
-    'department.head.assign',
-
-    // AUDIT
-    'audit.read',
-    'audit.export',
-
-    // SECURITY
-    'security.access.read',
-    'security.session.manage',
-    'security.policy.read',
-    'security.policy.manage',
-
-    // SYSTEM
-    'system.config.read',
-    'system.config.manage',
-    'system.health.read',
-    'system.storage.manage',
-    'system.backup.manage',
-    'system.maintenance.manage',
-  ],
-
-  DOCUMENT_CONTROL: [
-    'document.read',
-    'document.read.all',
-    'document.create',
-    'document.upload',
-    'document.update',
-    'document.metadata.manage',
-    'document.archive',
-    'document.restore',
-    'document.download',
-    'document.export',
-    'document.share',
-    'document.version.read',
-    'document.version.upload',
-    'document.version.manage',
-
-    // DOCUMENT TYPE
-    'document-type.read',
-    'document-type.create',
-    'document-type.update',
-
-    'registration.read',
-    'registration.create',
-    'registration.update',
-    'registration.cancel',
-    'registration.verify',
-    'registration.number.manage',
-
-    'workflow.read',
-    'workflow.assign',
-    'workflow.history.read',
-
-    'approval.read',
-    'approval.return',
-
-    'signature.read',
-    'signature.verify',
-    'signature.cancel',
-    'signature.history.read',
-
-    'classification.read',
-  ],
-
-  MANAGEMENT: [
-    'document.read',
-    'document.read.assigned',
-    'document.download',
-    'document.export',
-    'document.version.read',
-
-    'workflow.history.read',
-
-    'approval.read',
-    'approval.execute',
-    'approval.reject',
-    'approval.return',
-    'approval.delegate',
-
-    'signature.read',
-    'signature.execute',
-    'signature.verify',
-    'signature.history.read',
-  ],
-
-  DEPARTMENT_HEAD: [
-    'document.read',
-    'document.read.department',
-    'document.create',
-    'document.upload',
-    'document.download',
-    'document.version.read',
-    'document.version.upload',
-
-    'workflow.history.read',
-  ],
-
-  USER: [
-    'document.read',
-    'document.read.department',
-    'document.create',
-    'document.upload',
-    'document.download',
-    'document.version.read',
-  ],
-};
 
 async function main() {
   console.log('==========================================');
   console.log(' EDW RBAC RECONCILIATION');
   console.log('==========================================');
-  console.log(`Mode: ${applyMode ? 'APPLY' : 'DRY RUN'}`);
+  console.log(`Mode: ${applyMode ? 'APPLY (additive)' : 'DRY RUN'}`);
   console.log();
 
-  const roleCodes = Object.keys(baseline);
-
-  // Validate system roles
+  const roleCodes = SYSTEM_ROLES.map(({ code }) => code);
   const roles = await prisma.role.findMany({
-    where: {
-      code: {
-        in: roleCodes,
-      },
-      isSystem: true,
-    },
+    where: { code: { in: roleCodes } },
     include: {
       rolePermissions: {
-        include: {
-          permission: true,
-        },
+        include: { permission: { select: { id: true, code: true } } },
       },
     },
   });
-
-  const foundRoleCodes = new Set(roles.map((role) => role.code));
-
-  const missingRoles = roleCodes.filter((code) => !foundRoleCodes.has(code));
-
-  if (missingRoles.length > 0) {
-    throw new Error(`System role tidak ditemukan: ${missingRoles.join(', ')}`);
-  }
-
-  // Validate permission catalog
-  const desiredPermissionCodes = [...new Set(Object.values(baseline).flat())];
-
+  const rolesByCode = new Map(roles.map((role) => [role.code, role]));
   const permissions = await prisma.permission.findMany({
     where: {
-      code: {
-        in: desiredPermissionCodes,
-      },
+      code: { in: [...new Set(PERMISSION_CATALOG.map(({ code }) => code))] },
     },
+    select: { id: true, code: true },
+  });
+  const permissionIds = new Map(permissions.map(({ code, id }) => [code, id]));
+
+  const missingCatalog = PERMISSION_CATALOG.map(({ code }) => code).filter(
+    (code) => !permissionIds.has(code),
+  );
+  const missingRoles = roleCodes.filter((code) => !rolesByCode.has(code));
+  const nonSystemRoles = roles
+    .filter((role) => !role.isSystem)
+    .map(({ code }) => code);
+
+  console.log('CATALOG VALIDATION');
+  console.log(`  Baseline catalog entries: ${PERMISSION_CATALOG.length}`);
+  console.log(`  Missing catalog entries: ${missingCatalog.length}`);
+  for (const code of missingCatalog) console.log(`    - ${code}`);
+  console.log('\nSYSTEM ROLE VALIDATION');
+  for (const code of missingRoles) console.log(`  Missing role: ${code}`);
+  for (const code of nonSystemRoles)
+    console.log(
+      `  Role code belongs to a custom role (will not modify): ${code}`,
+    );
+
+  const changes = SYSTEM_ROLES.map((baseline) => {
+    const role = rolesByCode.get(baseline.code);
+    const actual = new Set(
+      role?.rolePermissions.map(({ permission }) => permission.code) ?? [],
+    );
+    const expected = new Set<string>(baseline.permissions);
+    return {
+      baseline,
+      role,
+      actualCount: actual.size,
+      missing: baseline.permissions.filter((code) => !actual.has(code)),
+      extra: [...actual].filter((code) => !expected.has(code)),
+    };
   });
 
-  const foundPermissionCodes = new Set(
-    permissions.map((permission) => permission.code),
-  );
-
-  const missingPermissions = desiredPermissionCodes.filter(
-    (code) => !foundPermissionCodes.has(code),
-  );
-
-  if (missingPermissions.length > 0) {
-    console.error('\nPermission catalog belum lengkap:');
-    missingPermissions.forEach((code) => {
-      console.error(` - ${code}`);
-    });
-
-    throw new Error(
-      'Reconciliation dibatalkan. Jalankan bootstrap permission catalog terlebih dahulu.',
-    );
-  }
-
-  const permissionIdMap = new Map(
-    permissions.map((permission) => [permission.code, permission.id]),
-  );
-
-  const changes: Array<{
-    roleCode: string;
-    roleName: string;
-    add: string[];
-    remove: string[];
-  }> = [];
-
-  for (const role of roles) {
-    const desired = new Set(baseline[role.code]);
-
-    const current = new Set(
-      role.rolePermissions.map((rp) => rp.permission.code),
-    );
-
-    const add = [...desired].filter((code) => !current.has(code));
-
-    const remove = [...current].filter((code) => !desired.has(code));
-
-    changes.push({
-      roleCode: role.code,
-      roleName: role.name,
-      add,
-      remove,
-    });
-  }
-
-  // Preview changes
-  console.log('CHANGE SUMMARY');
-  console.log('------------------------------------------');
-
   let totalAdd = 0;
-  let totalRemove = 0;
-
-  for (const change of changes) {
-    totalAdd += change.add.length;
-    totalRemove += change.remove.length;
-
-    console.log(`\n[${change.roleCode}] ${change.roleName}`);
-
-    console.log(`  Add: ${change.add.length}`);
-
-    change.add.forEach((code) => {
-      console.log(`    + ${code}`);
-    });
-
-    console.log(`  Remove: ${change.remove.length}`);
-
-    change.remove.forEach((code) => {
-      console.log(`    - ${code}`);
-    });
+  for (const { baseline, role, actualCount, missing, extra } of changes) {
+    totalAdd += missing.length;
+    console.log(`\n[${baseline.code}]`);
+    if (!role) {
+      console.log('  Status: role tidak ditemukan');
+      console.log(`  Baseline: ${baseline.permissions.length}; actual: N/A`);
+      continue;
+    }
+    console.log(
+      `  Status: ${role.isSystem ? 'system role' : 'custom role (read-only)'}`,
+    );
+    console.log(
+      `  Baseline: ${baseline.permissions.length}; actual: ${actualCount}`,
+    );
+    console.log(`  Missing baseline mappings: ${missing.length}`);
+    for (const code of missing) console.log(`    + ${code}`);
+    console.log(`  Extra mappings preserved: ${extra.length}`);
+    for (const code of extra) console.log(`    = ${code}`);
   }
 
   console.log('\n==========================================');
-  console.log(`Total permission to ADD    : ${totalAdd}`);
-  console.log(`Total permission to REMOVE : ${totalRemove}`);
+  console.log(`Total missing mappings to add: ${totalAdd}`);
+  console.log('Extra mappings to remove: 0 (never deleted)');
   console.log('==========================================');
 
   if (!applyMode) {
-    console.log('\nDRY RUN selesai.');
-    console.log('Database tidak mengalami perubahan.');
-    console.log('\nJika preview sudah benar, jalankan:');
-    console.log('npx tsx prisma/reconcile-rbac.ts --apply');
-
+    console.log('\nDRY RUN selesai. Database tidak diubah.');
+    console.log(
+      'Untuk menambahkan mapping baseline yang hilang: pnpm --filter @edw/api rbac:reconcile -- --apply',
+    );
     return;
   }
 
-  // Apply changes atomically
+  if (missingCatalog.length || missingRoles.length || nonSystemRoles.length) {
+    throw new Error(
+      'Apply dibatalkan: katalog atau system role tidak lengkap/valid.',
+    );
+  }
+
   await prisma.$transaction(async (tx) => {
-    for (const change of changes) {
-      const role = roles.find((item) => item.code === change.roleCode);
+    await AuthorizationStateLockService.acquire(tx, {
+      operation: 'rbac.reconcile_apply',
+    });
+    for (const { baseline } of changes) {
+      const role = await tx.role.findUnique({
+        where: { code: baseline.code },
+        select: { id: true, isSystem: true },
+      });
+      if (!role?.isSystem)
+        throw new Error(
+          `System role ${baseline.code} berubah atau tidak ditemukan.`,
+        );
 
-      if (!role) {
-        throw new Error(`Role ${change.roleCode} tidak ditemukan.`);
-      }
-
-      // Remove obsolete mappings
-      if (change.remove.length > 0) {
-        const obsoletePermissionIds = change.remove
-          .map((code) => {
-            const permission = role.rolePermissions.find(
-              (rp) => rp.permission.code === code,
-            );
-
-            return permission?.permissionId;
-          })
-          .filter((id): id is string => Boolean(id));
-
-        console.log(`\n[DELETE DEBUG] ${change.roleCode}`);
-        console.log('Permission codes:', change.remove);
-        console.log('Permission IDs:', obsoletePermissionIds);
-        console.log('Role ID:', role.id);
-
-        const deleteResult = await tx.rolePermission.deleteMany({
-          where: {
-            roleId: role.id,
-            permissionId: {
-              in: obsoletePermissionIds,
+      const current = await tx.rolePermission.findMany({
+        where: { roleId: role.id },
+        select: { permission: { select: { code: true } } },
+      });
+      const currentCodes = new Set(
+        current.map(({ permission }) => permission.code),
+      );
+      const stillMissing = baseline.permissions.filter(
+        (code) => !currentCodes.has(code),
+      );
+      if (stillMissing.length) {
+        await tx.rolePermission.createMany({
+          data: stillMissing.map((code) => {
+            const permissionId = permissionIds.get(code);
+            if (!permissionId)
+              throw new Error(`Permission ${code} hilang saat apply.`);
+            return { roleId: role.id, permissionId };
+          }),
+          skipDuplicates: true,
+        });
+        await tx.auditLog.create({
+          data: {
+            action: 'RBAC_BASELINE_RECONCILED',
+            entityType: 'ROLE',
+            entityId: role.id,
+            metadata: {
+              roleCode: baseline.code,
+              previousPermissionCodes: [...currentCodes].sort(),
+              addedPermissionCodes: stillMissing,
+              outcome: 'SUCCEEDED',
+              source: 'rbac:reconcile --apply',
             },
           },
-        });
-
-        console.log(`Deleted rows: ${deleteResult.count}`);
-
-        if (deleteResult.count !== obsoletePermissionIds.length) {
-          console.warn(
-            `[WARNING] Expected ${obsoletePermissionIds.length} rows deleted, but only ${deleteResult.count} rows deleted.`,
-          );
-        }
-      }
-
-      // Add missing mappings
-      if (change.add.length > 0) {
-        const newMappings = change.add.map((code) => ({
-          roleId: role.id,
-          permissionId: permissionIdMap.get(code)!,
-        }));
-
-        await tx.rolePermission.createMany({
-          data: newMappings,
-          skipDuplicates: true,
         });
       }
     }
   });
 
-  console.log('\nRECONCILIATION BERHASIL');
-  console.log('Semua mapping role sistem telah disinkronkan.');
+  console.log(
+    '\nRECONCILIATION BERHASIL. Mapping tambahan diterapkan; mapping ekstra dipertahankan.',
+  );
 }
 
 main()

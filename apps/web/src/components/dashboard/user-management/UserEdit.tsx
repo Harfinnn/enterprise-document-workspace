@@ -26,11 +26,14 @@ import type {
 
 interface UserEditProps {
   user: ManagedUser;
+  permissions: readonly string[];
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
+export default function UserEdit({ user, permissions, onClose, onSuccess }: UserEditProps) {
+  const canUpdateUser = permissions.includes("user.update");
+  const canAssignRoles = permissions.includes("user.role.assign");
   const departmentId =
     user.department &&
     typeof user.department === "object" &&
@@ -58,8 +61,8 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
     const loadOptions = async () => {
       try {
         const [roleResponse, departmentResponse] = await Promise.all([
-          getUserRoles(),
-          getDepartments(),
+          canAssignRoles ? getUserRoles() : Promise.resolve({ data: [] }),
+          canUpdateUser ? getDepartments() : Promise.resolve({ data: [] }),
         ]);
 
         if (cancelled) return;
@@ -80,7 +83,7 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [canAssignRoles, canUpdateUser]);
 
   const toggleRole = (roleId: string) => {
     setSelectedRoles((current) =>
@@ -94,26 +97,40 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
     event.preventDefault();
     setError("");
 
-    if (!fullName.trim()) {
+    if (canUpdateUser && !fullName.trim()) {
       setError("Nama lengkap wajib diisi.");
       return;
     }
 
-    if (selectedRoles.length === 0) {
+    if (canAssignRoles && selectedRoles.length === 0) {
       setError("Minimal satu role harus dipilih.");
+      return;
+    }
+
+    const originalRoleIds = user.userRoles.map((item) => item.role.id);
+    const rolesChanged =
+      selectedRoles.length !== originalRoleIds.length ||
+      selectedRoles.some((roleId) => !originalRoleIds.includes(roleId));
+
+    if (!canUpdateUser && (!canAssignRoles || !rolesChanged)) {
+      onSuccess();
       return;
     }
 
     setSaving(true);
 
     try {
-      await updateUser(user.id, {
-        fullName: fullName.trim(),
-        employeeNo: employeeNo.trim() || null,
-        departmentId: selectedDepartment || null,
-      });
+      if (canUpdateUser) {
+        await updateUser(user.id, {
+          fullName: fullName.trim(),
+          employeeNo: employeeNo.trim() || null,
+          departmentId: selectedDepartment || null,
+        });
+      }
 
-      await updateUserRoles(user.id, selectedRoles);
+      if (canAssignRoles && rolesChanged) {
+        await updateUserRoles(user.id, selectedRoles);
+      }
 
       onSuccess();
     } catch {
@@ -159,7 +176,7 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
             ) : (
               <>
                 {/* BASIC INFORMATION */}
-                <section className="space-y-4">
+                <fieldset disabled={!canUpdateUser} className="space-y-4">
                   <div>
                     <h3 className="text-sm font-bold text-edw-navy">
                       Personal Information
@@ -238,10 +255,10 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
                       </div>
                     </div>
                   </div>
-                </section>
+                </fieldset>
 
                 {/* EMPLOYEE INFORMATION */}
-                <section className="space-y-4 border-t border-slate-100 pt-5">
+                <fieldset disabled={!canUpdateUser} className="space-y-4 border-t border-slate-100 pt-5">
                   <div>
                     <h3 className="text-sm font-bold text-edw-navy">
                       Organization Information
@@ -291,10 +308,11 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
                       </select>
                     </div>
                   </div>
-                </section>
+                </fieldset>
 
                 {/* ROLE MANAGEMENT */}
-                <section className="space-y-4 border-t border-slate-100 pt-5">
+                {canAssignRoles && (
+                  <section className="space-y-4 border-t border-slate-100 pt-5">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-bold text-edw-navy">
@@ -340,7 +358,8 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
                   <p className="text-xs text-slate-400">
                     Minimal satu role harus diberikan kepada pengguna.
                   </p>
-                </section>
+                  </section>
+                )}
               </>
             )}
 
@@ -368,19 +387,21 @@ export default function UserEdit({ user, onClose, onSuccess }: UserEditProps) {
                 Cancel
               </button>
 
-              <button
-                type="submit"
-                disabled={loading || saving}
-                className="flex items-center gap-2 rounded-xl bg-edw-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? (
-                  <LoaderCircle size={16} className="animate-spin" />
-                ) : (
-                  <Save size={16} />
-                )}
+              {(canUpdateUser || canAssignRoles) && (
+                <button
+                  type="submit"
+                  disabled={loading || saving}
+                  className="flex items-center gap-2 rounded-xl bg-edw-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? (
+                    <LoaderCircle size={16} className="animate-spin" />
+                  ) : (
+                    <Save size={16} />
+                  )}
 
-                {saving ? "Saving..." : "Save Changes"}
-              </button>
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+              )}
             </div>
           </div>
         </form>

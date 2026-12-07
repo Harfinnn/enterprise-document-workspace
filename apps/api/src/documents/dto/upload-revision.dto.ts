@@ -1,10 +1,10 @@
-
 import {
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
+  IsDateString,
 } from 'class-validator';
 
 export enum RevisionType {
@@ -21,4 +21,12 @@ export class UploadRevisionDto {
   @IsNotEmpty()
   @MaxLength(1000)
   changeNotes?: string;
+
+  @IsDateString()
+  @IsNotEmpty()
+  documentDate!: string;
+
+  @IsOptional()
+  @IsDateString()
+  expiredAt?: string;
 }

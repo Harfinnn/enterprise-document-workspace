@@ -103,6 +103,20 @@ export class DepartmentsService {
     };
   }
 
+  async getWorkflowOptions() {
+    const departments = await this.prisma.department.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+      },
+    });
+
+    return { data: departments };
+  }
+
   async findOne(id: string) {
     const department = await this.prisma.department.findUnique({
       where: { id },

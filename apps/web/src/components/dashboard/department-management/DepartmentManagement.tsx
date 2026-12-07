@@ -61,7 +61,19 @@ function formatDate(date: string) {
   });
 }
 
-export default function DepartmentManagement() {
+interface DepartmentManagementProps {
+  roles: readonly string[];
+  permissions: readonly string[];
+}
+
+export default function DepartmentManagement({
+  roles,
+  permissions,
+}: DepartmentManagementProps) {
+  const canCreateDepartment =
+    roles.includes("IT_SUPERADMIN") && permissions.includes("department.create");
+  const canUpdateDepartment =
+    roles.includes("IT_SUPERADMIN") && permissions.includes("department.update");
   const [departments, setDepartments] = useState<ManagedDepartment[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -258,13 +270,15 @@ export default function DepartmentManagement() {
           </p>
         </div>
 
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
-        >
-          <Plus size={18} />
-          Tambah Departemen
-        </button>
+        {canCreateDepartment && (
+          <button
+            onClick={openCreateModal}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
+          >
+            <Plus size={18} />
+            Tambah Departemen
+          </button>
+        )}
       </div>
 
       {/* Feedback */}
@@ -444,29 +458,33 @@ export default function DepartmentManagement() {
 
                     <td className="px-5 py-4">
                       <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => openEditModal(department)}
-                          title="Edit departemen"
-                          className="rounded-lg p-2 text-slate-500 transition hover:bg-edw-cyan/40 hover:text-edw-teal"
-                        >
-                          <Pencil size={17} />
-                        </button>
+                        {canUpdateDepartment && (
+                          <>
+                            <button
+                              onClick={() => openEditModal(department)}
+                              title="Edit departemen"
+                              className="rounded-lg p-2 text-slate-500 transition hover:bg-edw-cyan/40 hover:text-edw-teal"
+                            >
+                              <Pencil size={17} />
+                            </button>
 
-                        <button
-                          onClick={() => setStatusTarget(department)}
-                          title={
-                            department.isActive
-                              ? "Nonaktifkan departemen"
-                              : "Aktifkan departemen"
-                          }
-                          className={`rounded-lg p-2 transition ${
-                            department.isActive
-                              ? "text-orange-500 hover:bg-orange-50"
-                              : "text-emerald-600 hover:bg-emerald-50"
-                          }`}
-                        >
-                          <Power size={17} />
-                        </button>
+                            <button
+                              onClick={() => setStatusTarget(department)}
+                              title={
+                                department.isActive
+                                  ? "Nonaktifkan departemen"
+                                  : "Aktifkan departemen"
+                              }
+                              className={`rounded-lg p-2 transition ${
+                                department.isActive
+                                  ? "text-orange-500 hover:bg-orange-50"
+                                  : "text-emerald-600 hover:bg-emerald-50"
+                              }`}
+                            >
+                              <Power size={17} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -8,20 +8,21 @@ import {
   Settings,
   ClipboardCheck,
   FileText,
-  FileSearch,
-  Archive,
   Share2,
   Clock,
   Star,
   ChartNoAxesCombined,
   Inbox,
-  BookOpen,
-  Network,
   FileCog,
   FileClock,
+  Workflow,
+  GitCompareArrows,
+  FileX,
+  Network,
+  History,
 } from "lucide-react";
 
-import type { NavigationItem, WorkspaceRole } from "./dashboard.types";
+import type { NavigationItem } from "./dashboard.types";
 
 const navigation: NavigationItem[] = [
   // =========================
@@ -31,6 +32,7 @@ const navigation: NavigationItem[] = [
     label: "Overview",
     icon: LayoutDashboard,
     key: "overview",
+    allowedRoles: ["IT_SUPERADMIN"],
   },
   {
     label: "Document Management",
@@ -52,30 +54,45 @@ const navigation: NavigationItem[] = [
     icon: Users,
     key: "users",
     allowedRoles: ["IT_SUPERADMIN"],
+    requiredPermissions: ["user.read"],
   },
   {
-    label: "Role & Permission",
+    label: "Role Management",
     icon: ShieldCheck,
     key: "roles",
-    allowedRoles: ["IT_SUPERADMIN"],
+    requiredPermissions: [
+      "role.read",
+      "permission.read",
+      "role.permission.assign",
+    ],
   },
   {
     label: "Departments",
     icon: Building2,
     key: "departments",
     allowedRoles: ["IT_SUPERADMIN"],
+    requiredPermissions: ["department.read"],
   },
   {
     label: "Document Types",
     icon: FileCog,
     key: "document-types",
+    allowedRoles: ["IT_SUPERADMIN"],
+    requiredPermissions: ["document-type.read"],
+  },
+  {
+    label: "Master Workflow",
+    icon: Workflow,
+    key: "master-workflow",
     allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL"],
+    requiredPermissions: ["approval.workflow.manage"],
   },
   {
     label: "Audit Log",
     icon: ClipboardList,
     key: "audit",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL"],
+    requiredPermissions: ["audit.read"],
   },
   {
     label: "System Settings",
@@ -88,32 +105,34 @@ const navigation: NavigationItem[] = [
   // DOCUMENT CONTROL
   // =========================
   {
-    label: "Document Review",
-    icon: FileSearch,
-    key: "document-review",
-    allowedRoles: ["DOCUMENT_CONTROL"],
+    label: "Document Comparison",
+    icon: GitCompareArrows,
+    key: "document-comparison",
+    allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL", "DEPARTMENT_HEAD"],
+    requiredPermissions: ["document.version.read"],
   },
   {
-    label: "Document Approval",
-    icon: ClipboardCheck,
-    key: "document-approval",
-    allowedRoles: ["DOCUMENT_CONTROL"],
+    label: "Approval Inbox",
+    icon: Inbox,
+    key: "approval-inbox",
+    allowedRoles: ["DOCUMENT_CONTROL", "MANAGEMENT"],
   },
   {
-    label: "Document Classification",
-    icon: BookOpen,
-    key: "document-classification",
-    allowedRoles: ["DOCUMENT_CONTROL"],
+    label: "Approval History",
+    icon: History,
+    key: "approval-history",
+    allowedRoles: ["DOCUMENT_CONTROL", "MANAGEMENT"],
+    requiredPermissions: ["workflow.history.read"],
   },
   {
-    label: "Document Archive",
-    icon: Archive,
-    key: "document-archive",
+    label: "Review Requests",
+    icon: FileClock,
+    key: "review-requests-dc",
     allowedRoles: ["DOCUMENT_CONTROL"],
   },
   {
     label: "Obsolete Documents",
-    icon: FileClock,
+    icon: FileX,
     key: "obsolete-documents",
     allowedRoles: ["DOCUMENT_CONTROL"],
   },
@@ -121,6 +140,12 @@ const navigation: NavigationItem[] = [
   // =========================
   // MANAGEMENT
   // =========================
+  {
+    label: "Organizational Insights",
+    icon: Network,
+    key: "organizational-insights",
+    allowedRoles: ["MANAGEMENT"],
+  },
   {
     label: "Executive Reports",
     icon: ChartNoAxesCombined,
@@ -132,14 +157,8 @@ const navigation: NavigationItem[] = [
     icon: FileText,
     key: "document-monitoring",
     allowedRoles: ["MANAGEMENT"],
+    requiredPermissions: ["organizational-insights.read"],
   },
-  {
-    label: "Organizational Insights",
-    icon: Network,
-    key: "organizational-insights",
-    allowedRoles: ["MANAGEMENT"],
-  },
-
   // =========================
   // DEPARTMENT HEAD
   // =========================
@@ -185,9 +204,18 @@ const navigation: NavigationItem[] = [
   },
 ];
 
-export function getNavigationByRole(role: WorkspaceRole): NavigationItem[] {
+export function getNavigationForUser(
+  roles: readonly string[],
+  permissions: string[] = [],
+): NavigationItem[] {
   return navigation.filter(
-    (item) => !item.allowedRoles || item.allowedRoles.includes(role),
+    (item) =>
+      (!item.allowedRoles ||
+        item.allowedRoles.some((role) => roles.includes(role))) &&
+      (!item.requiredPermissions ||
+        item.requiredPermissions.every((permission) =>
+          permissions.includes(permission),
+        )),
   );
 }
 

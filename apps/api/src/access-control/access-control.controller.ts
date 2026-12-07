@@ -7,8 +7,11 @@ import {
   Body,
   UseGuards,
   Delete,
-  Patch
+  Patch,
+  ForbiddenException,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
 
 import { AccessControlService } from './access-control.service.js';
 
@@ -31,22 +34,46 @@ import { UpdateRoleDto } from './dto/update-role.dto.js';
 export class AccessControlController {
   constructor(private readonly accessControlService: AccessControlService) {}
 
+  @Get('organizational-insights')
+  @RequireRoles('MANAGEMENT')
+  @RequirePermissions('organizational-insights.read')
+  async getOrganizationalInsights(@CurrentUser() user: AuthenticatedUser) {
+    const excludedRoles = [
+      'IT_SUPERADMIN',
+      'DOCUMENT_CONTROL',
+      'DEPARTMENT_HEAD',
+      'USER',
+    ];
+    if (user.roles.some((role) => excludedRoles.includes(role))) {
+      throw new ForbiddenException(
+        'Organizational Insights hanya tersedia untuk MANAGEMENT.',
+      );
+    }
+    return {
+      success: true,
+      data: await this.accessControlService.getOrganizationalInsights(),
+    };
+  }
+
   @Post('roles')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('role.create')
   async createRole(
     @Body() dto: CreateRoleDto,
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
   ) {
     return {
       success: true,
       message: 'Role berhasil dibuat.',
-      data: await this.accessControlService.createRole(dto, user.id),
+      data: await this.accessControlService.createRole(dto, user.id, {
+        requestId: req.get('x-request-id') ?? undefined,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent') ?? undefined,
+      }),
     };
   }
 
   @Get('roles')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('role.read')
   async findAllRoles() {
     return {
@@ -55,8 +82,17 @@ export class AccessControlController {
     };
   }
 
+  @Get('workflow-role-options')
+  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequirePermissions('approval.workflow.manage')
+  async findWorkflowRoleOptions() {
+    return {
+      success: true,
+      data: await this.accessControlService.findWorkflowRoleOptions(),
+    };
+  }
+
   @Get('permissions')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('permission.read')
   async findAllPermissions() {
     return {
@@ -66,7 +102,6 @@ export class AccessControlController {
   }
 
   @Get('roles/:roleId/permissions')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('role.read')
   async findRolePermissions(@Param('roleId') roleId: string) {
     return {
@@ -76,12 +111,12 @@ export class AccessControlController {
   }
 
   @Put('roles/:roleId/permissions')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('role.permission.assign')
   async assignRolePermissions(
     @Param('roleId') roleId: string,
     @Body() dto: AssignRolePermissionsDto,
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
   ) {
     return {
       success: true,
@@ -89,36 +124,49 @@ export class AccessControlController {
         roleId,
         dto.permissionIds,
         user.id,
+        {
+          requestId: req.get('x-request-id') ?? undefined,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent') ?? undefined,
+        },
       ),
     };
   }
 
   @Delete('roles/:roleId')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('role.delete')
   async deleteRole(
     @Param('roleId') roleId: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
   ) {
     return {
       success: true,
       message: 'Role berhasil dihapus.',
-      data: await this.accessControlService.deleteRole(roleId, user.id),
+      data: await this.accessControlService.deleteRole(roleId, user.id, {
+        requestId: req.get('x-request-id') ?? undefined,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent') ?? undefined,
+      }),
     };
   }
 
   @Patch('roles/:roleId')
-  @RequireRoles('IT_SUPERADMIN')
   @RequirePermissions('role.update')
   async updateRole(
     @Param('roleId') roleId: string,
     @Body() dto: UpdateRoleDto,
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
   ) {
     return {
       success: true,
       message: 'Role berhasil diperbarui.',
-      data: await this.accessControlService.updateRole(roleId, dto, user.id),
+      data: await this.accessControlService.updateRole(roleId, dto, user.id, {
+        requestId: req.get('x-request-id') ?? undefined,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent') ?? undefined,
+      }),
     };
   }
 }

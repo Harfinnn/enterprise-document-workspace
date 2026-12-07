@@ -19,6 +19,7 @@ import type { ManagedUser } from "./user-management.types";
 
 interface UserDetailProps {
   user: ManagedUser;
+  permissions: readonly string[];
   onClose: () => void;
   onEdit: (user: ManagedUser) => void;
   onActivate: (user: ManagedUser) => Promise<void>;
@@ -28,12 +29,18 @@ interface UserDetailProps {
 
 export default function UserDetail({
   user,
+  permissions,
   onClose,
   onEdit,
   onActivate,
   onDeactivate,
   onResendActivation,
 }: UserDetailProps) {
+  const canEditUser =
+    permissions.includes("user.update") ||
+    permissions.includes("user.role.assign");
+  const canManageStatus = permissions.includes("user.status.manage");
+  const canManageActivation = permissions.includes("user.activation.manage");
   const [actionLoading, setActionLoading] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
@@ -304,7 +311,7 @@ export default function UserDetail({
               </div>
             ) : (
               <>
-                {isActive && (
+                {isActive && canManageStatus && (
                   <button
                     type="button"
                     onClick={handleDeactivate}
@@ -320,7 +327,7 @@ export default function UserDetail({
                   </button>
                 )}
 
-                {isInactive && (
+                {isInactive && canManageStatus && (
                   <button
                     type="button"
                     onClick={handleActivate}
@@ -336,7 +343,7 @@ export default function UserDetail({
                   </button>
                 )}
 
-                {isPending && (
+                {isPending && canManageActivation && (
                   <button
                     type="button"
                     onClick={handleResendActivation}
@@ -380,15 +387,17 @@ export default function UserDetail({
             Close
           </button>
 
-          <button
-            type="button"
-            onClick={() => onEdit(user)}
-            disabled={actionLoading || isSuperAdmin}
-            className="flex items-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Pencil size={15} />
-            Edit User
-          </button>
+          {canEditUser && (
+            <button
+              type="button"
+              onClick={() => onEdit(user)}
+              disabled={actionLoading || isSuperAdmin}
+              className="flex items-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Pencil size={15} />
+              Edit User
+            </button>
+          )}
         </div>
       </div>
     </div>

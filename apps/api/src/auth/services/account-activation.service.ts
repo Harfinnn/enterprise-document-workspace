@@ -9,10 +9,13 @@ import { hash } from 'bcryptjs';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditLogService } from '../../audit/audit-log.service.js';
+import { AntiLockoutService } from '../../authorization/services/anti-lockout.service.js';
+import { AuthorizationStateLockService } from '../../authorization/services/authorization-state-lock.service.js';
 
 interface ActivationMetadata {
   ipAddress?: string;
   userAgent?: string;
+  requestId?: string;
 }
 
 @Injectable()
@@ -20,6 +23,7 @@ export class AccountActivationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly antiLockoutService: AntiLockoutService,
   ) {}
 
   async activate(
@@ -56,6 +60,10 @@ export class AccountActivationService {
 
     const activatedUser = await this.prisma.$transaction(
       async (tx) => {
+        await AuthorizationStateLockService.acquire(tx, {
+          operation: 'account_activation.activate',
+          requestId: metadata.requestId,
+        });
         const challenge =
           await tx.accountActivationChallenge.findUnique({
             where: { tokenHash },
@@ -127,7 +135,7 @@ export class AccountActivationService {
           },
         });
 
-        return tx.user.findUniqueOrThrow({
+        const activatedUser = await tx.user.findUniqueOrThrow({
           where: { id: challenge.userId },
           select: {
             id: true,
@@ -137,20 +145,27 @@ export class AccountActivationService {
             emailVerifiedAt: true,
           },
         });
+
+        const activeRecoveryPrincipalCount =
+          await this.antiLockoutService.countActiveRecoveryPrincipals(tx);
+        await this.auditLog.logInTransaction(tx, {
+          actorUserId: activatedUser.id,
+          action: 'ACCOUNT_ACTIVATED',
+          entityType: 'USER',
+          entityId: activatedUser.id,
+          ipAddress: metadata.ipAddress,
+          userAgent: metadata.userAgent,
+          metadata: {
+            requestId: metadata.requestId,
+            activationMethod: 'EMAIL_TOKEN',
+            activeRecoveryPrincipalCountAfter:
+              activeRecoveryPrincipalCount,
+            outcome: 'SUCCEEDED',
+          },
+        });
+        return activatedUser;
       },
     );
-
-    await this.auditLog.log({
-      actorUserId: activatedUser.id,
-      action: 'ACCOUNT_ACTIVATED',
-      entityType: 'USER',
-      entityId: activatedUser.id,
-      ipAddress: metadata.ipAddress,
-      userAgent: metadata.userAgent,
-      metadata: {
-        activationMethod: 'EMAIL_TOKEN',
-      },
-    });
 
     return {
       message:

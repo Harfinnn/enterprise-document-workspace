@@ -1,0 +1,178 @@
+/* EDW brand intro: symbol first, then the custom wordmark expands to the right. */
+.edw-brand {
+  --edw-brand-ink: #071b2b;
+  --edw-brand-accent: #167d8d;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.edw-brand-symbol {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  width: 104px;
+  height: 104px;
+  opacity: 0;
+  transform: scale(0.72) rotate(-9deg);
+  transform-origin: center;
+  animation: edw-symbol-enter 820ms cubic-bezier(0.2, 0.8, 0.2, 1) 100ms both;
+}
+
+.edw-brand-symbol img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 5px 14px rgb(0 0 0 / 14%));
+}
+
+.edw-brand-copy {
+  min-width: 0;
+  margin-left: -5px;
+  overflow: hidden;
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
+  transform: translateX(-18px);
+  animation: edw-wordmark-reveal 1050ms cubic-bezier(0.22, 1, 0.36, 1) 780ms both;
+}
+
+.edw-brand-wordmark {
+  display: flex;
+  align-items: baseline;
+  margin: 0;
+  color: #ffffff;
+  font-family: "Arial Black", "Montserrat", "Segoe UI", sans-serif;
+  font-size: clamp(2.9rem, 5vw, 4.1rem);
+  font-weight: 950;
+  font-style: italic;
+  line-height: 0.95;
+  letter-spacing: -0.105em;
+  white-space: nowrap;
+  text-shadow: 0 4px 18px rgb(0 0 0 / 14%);
+}
+
+.edw-letter-e {
+  color: #35c2c0;
+  transform: skewX(-8deg);
+}
+
+.edw-letter-d {
+  color: #ffffff;
+  margin-left: 0.055em;
+}
+
+.edw-letter-w {
+  margin-left: 0.025em;
+  background: linear-gradient(135deg, #b9e4e8 0%, #35c2c0 48%, #167d8d 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  transform: skewX(-7deg);
+}
+
+.edw-brand-subtitle {
+  margin: 9px 0 0 4px;
+  color: #b9e4e8;
+  font-size: 0.64rem;
+  font-weight: 650;
+  letter-spacing: 0.24em;
+  line-height: 1.5;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: edw-subtitle-enter 650ms ease-out 1.65s both;
+}
+
+.edw-brand--mobile {
+  --edw-brand-ink: #071b2b;
+  --edw-brand-accent: #167d8d;
+}
+
+.edw-brand--mobile .edw-brand-symbol {
+  width: 72px;
+  height: 72px;
+}
+
+.edw-brand--mobile .edw-brand-wordmark {
+  color: #071b2b;
+  font-size: 2.45rem;
+  text-shadow: none;
+}
+
+.edw-brand--mobile .edw-letter-d {
+  color: #071b2b;
+}
+
+.edw-brand--mobile .edw-brand-subtitle {
+  margin-top: 5px;
+  color: #167d8d;
+  font-size: 0.48rem;
+  letter-spacing: 0.14em;
+}
+
+@keyframes edw-symbol-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-9deg);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.07) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes edw-wordmark-reveal {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+    transform: translateX(-18px);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+}
+
+@keyframes edw-subtitle-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 700px) {
+  .edw-brand--mobile {
+    gap: 0;
+  }
+
+  .edw-brand--mobile .edw-brand-copy {
+    margin-left: -3px;
+  }
+
+  .edw-brand--mobile .edw-brand-subtitle {
+    letter-spacing: 0.105em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edw-brand-symbol,
+  .edw-brand-copy,
+  .edw-brand-subtitle {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+  }
+}

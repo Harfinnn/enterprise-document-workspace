@@ -1,12 +1,8 @@
 import { useEffect } from "react";
 import { X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
-import { getNavigationByRole } from "./dashboard.navigation";
-import type {
-  DashboardUser,
-  WorkspaceRole,
-  NavigationItem,
-} from "./dashboard.types";
+import { getNavigationForUser } from "./dashboard.navigation";
+import type { DashboardUser, NavigationItem } from "./dashboard.types";
 
 interface DashboardSidebarProps {
   user: DashboardUser;
@@ -22,14 +18,6 @@ interface NavigationGroup {
   label: string;
   keys: string[];
 }
-
-const rolePriority: WorkspaceRole[] = [
-  "IT_SUPERADMIN",
-  "DOCUMENT_CONTROL",
-  "MANAGEMENT",
-  "DEPARTMENT_HEAD",
-  "USER",
-];
 
 const navigationGroups: NavigationGroup[] = [
   {
@@ -50,20 +38,20 @@ const navigationGroups: NavigationGroup[] = [
   {
     label: "Document Governance",
     keys: [
+      "master-workflow",
       "document-types",
-      "document-review",
-      "document-approval",
-      "document-classification",
-      "document-archive",
-      "obsolete-documents"
+      "document-comparison",
+      "approval-inbox",
+      "approval-history",
+      "review-requests-dc",
+      "obsolete-documents",
     ],
   },
   {
     label: "Executive Insights",
     keys: [
-      "executive-reports",
-      "document-monitoring",
       "organizational-insights",
+      "document-monitoring",
     ],
   },
   {
@@ -76,14 +64,6 @@ const navigationGroups: NavigationGroup[] = [
   },
 ];
 
-function getPrimaryRole(user: DashboardUser): WorkspaceRole {
-  const matchedRole = rolePriority.find((role) =>
-    user.roles.some((userRole) => userRole.code === role),
-  );
-
-  return matchedRole ?? "USER";
-}
-
 export default function DashboardSidebar({
   user,
   activeMenu,
@@ -93,8 +73,10 @@ export default function DashboardSidebar({
   onClose,
   onToggleCollapse,
 }: DashboardSidebarProps) {
-  const role = getPrimaryRole(user);
-  const navigation = getNavigationByRole(role);
+  const navigation = getNavigationForUser(
+    user.roles.map((role) => role.code),
+    user.permissions,
+  );
 
   const groupedNavigation = navigationGroups
     .map((group) => ({
@@ -192,13 +174,11 @@ export default function DashboardSidebar({
         >
           {/* Disembunyikan di desktop saat collapsed */}
           <div className={sidebarCollapsed ? "lg:hidden" : ""}>
-            <h1 className="text-2xl font-bold leading-none tracking-widest">
-              EDW
-            </h1>
-
-            <p className="mt-1.5 text-[10px] leading-none tracking-wider text-edw-cyan">
-              ENTERPRISE DOCUMENT WORKSPACE
-            </p>
+            <img
+              src="/images/logoNew.png"
+              alt="EDW - Enterprise Document Workspace"
+              className="h-auto w-44 max-w-full object-contain"
+            />
           </div>
 
           {/* Collapse Toggle Desktop */}
@@ -281,7 +261,7 @@ export default function DashboardSidebar({
               </section>
             ))}
           </div>
-        </nav>        
+        </nav>
       </aside>
     </>
   );

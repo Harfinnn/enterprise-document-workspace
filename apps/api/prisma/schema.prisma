@@ -21,6 +21,13 @@ enum DocumentStatus {
   OBSOLETE
 }
 
+enum WorkingCopyStatus {
+  DRAFT
+  SUBMITTED
+  PUBLISHED
+  DISCARDED
+}
+
 enum DocumentClassification {
   PUBLIC
   INTERNAL
@@ -37,6 +44,7 @@ enum ApprovalRequestStatus {
   IN_PROGRESS
   APPROVED
   REJECTED
+  RETURNED
   CANCELLED
 }
 
@@ -45,6 +53,13 @@ enum ApprovalStepStatus {
   APPROVED
   REJECTED
   SKIPPED
+}
+
+enum ApprovalDecisionAction {
+  APPROVE
+  REJECT
+  RETURN_TO_SUBMITTER
+  ROLLBACK_TO_PREVIOUS
 }
 
 enum ApprovalActionType {
@@ -78,6 +93,17 @@ enum RegistrationStatus {
   EXPIRED
 }
 
+enum RevisionType {
+  MAJOR
+  MINOR
+}
+
+enum DocumentVersionAudienceScope {
+  ALL_USERS
+  ROLE_SET
+  DEPARTMENT_ROLE_SET
+}
+
 // ==========================================
 // ORGANIZATION
 // ==========================================
@@ -90,6 +116,9 @@ model Department {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  approvalStepInstances ApprovalStepInstance[]         @relation("InstanceSpecificDepartment")
+  versionAudienceGrants DocumentVersionAudienceGrant[]
+
   users                 User[]
   documents             Document[]
   specificWorkflowSteps ApprovalStep[]        @relation("SpecificDepartment")
@@ -100,6 +129,7 @@ model User {
   id                    String    @id @default(uuid()) @db.Uuid
   employeeNo            String?   @unique
   fullName              String
+  profileImageUrl       String?
   email                 String    @unique
   emailVerifiedAt       DateTime?
   phoneNumber           String?
@@ -115,17 +145,21 @@ model User {
   departmentId String?     @db.Uuid
   department   Department? @relation(fields: [departmentId], references: [id])
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  createdWorkingCopies   WorkingCopy[]          @relation("WorkingCopyCreator")
+  documentEditLocks      DocumentEditLock[]
+  temporaryWorkingCopies TemporaryWorkingCopy[]
 
-  userRoles        UserRole[]
-  ownedDocuments   Document[]        @relation("DocumentOwner")
-  obsoletedDocuments Document[] @relation("DocumentObsoletedBy")
-  sharedDocuments  Document[]        @relation("DocumentSharedToAll")
-  uploadedVersions DocumentVersion[] @relation("VersionUploader")
-  obsoletedVersions DocumentVersion[] @relation("VersionObsoletedBy")
+  userRoles          UserRole[]
+  ownedDocuments     Document[]        @relation("DocumentOwner")
+  obsoletedDocuments Document[]        @relation("DocumentObsoletedBy")
+  sharedDocuments    Document[]        @relation("DocumentSharedToAll")
+  uploadedVersions   DocumentVersion[] @relation("VersionUploader")
+  obsoletedVersions  DocumentVersion[] @relation("VersionObsoletedBy")
 
-  sharedVersions DocumentVersion[] @relation("VersionSharedToAll")
+  sharedVersions     DocumentVersion[]              @relation("VersionSharedToAll")
+  audienceGrantsSent DocumentVersionAudienceGrant[] @relation("VersionAudienceGrantSender")
 
   documentSharesReceived DocumentShare[] @relation("DocumentShareRecipient")
   documentSharesSent     DocumentShare[] @relation("DocumentShareSender")
@@ -133,6 +167,7 @@ model User {
   submittedRequests           ApprovalRequest[]            @relation("ApprovalSubmitter")
   assignedApprovalSteps       ApprovalStepInstance[]       @relation("AssignedApprover")
   actedApprovalSteps          ApprovalStepInstance[]       @relation("StepActor")
+  approvalActionLogs          ApprovalActionLog[]
   signatures                  DigitalSignature[]
   auditLogs                   AuditLog[]
   refreshTokens               RefreshToken[]
@@ -157,10 +192,11 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  userRoles       UserRole[]
-  rolePermissions RolePermission[]
-  workflowSteps   ApprovalStep[]         @relation("StepApproverRole")
-  approvalSteps   ApprovalStepInstance[] @relation("InstanceApproverRole")
+  userRoles             UserRole[]
+  rolePermissions       RolePermission[]
+  workflowSteps         ApprovalStep[]                @relation("StepApproverRole")
+  approvalSteps         ApprovalStepInstance[]        @relation("InstanceApproverRole")
+  versionAudienceGrants DocumentVersionAudienceRole[]
 }
 
 model Permission {
@@ -208,8 +244,8 @@ model DocumentType {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  documents Document[]
-  workflows ApprovalWorkflow[]
+  documents        Document[]
+  workflowMappings ApprovalWorkflowDocumentType[]
 }
 
 model Document {
@@ -242,11 +278,14 @@ model Document {
   documentType DocumentType @relation(fields: [documentTypeId], references: [id])
 
   sharedToAllBy User? @relation("DocumentSharedToAll", fields: [sharedToAllById], references: [id], onDelete: SetNull)
-  obsoletedBy User? @relation("DocumentObsoletedBy", fields: [obsoletedById], references: [id], onDelete: SetNull)
+  obsoletedBy   User? @relation("DocumentObsoletedBy", fields: [obsoletedById], references: [id], onDelete: SetNull)
 
-  versions         DocumentVersion[]
-  approvalRequests ApprovalRequest[]
-  shares           DocumentShare[]
+  versions               DocumentVersion[]
+  approvalRequests       ApprovalRequest[]
+  shares                 DocumentShare[]
+  workingCopies          WorkingCopy[]
+  editLock               DocumentEditLock?
+  temporaryWorkingCopies TemporaryWorkingCopy[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -261,19 +300,19 @@ model Document {
 }
 
 model DocumentShare {
-  id               String @id @default(uuid()) @db.Uuid
-  documentId       String @db.Uuid
+  id                String  @id @default(uuid()) @db.Uuid
+  documentId        String  @db.Uuid
   documentVersionId String? @db.Uuid
-  sharedWithUserId String @db.Uuid
-  sharedByUserId   String @db.Uuid
+  sharedWithUserId  String  @db.Uuid
+  sharedByUserId    String  @db.Uuid
 
   createdAt DateTime  @default(now())
   revokedAt DateTime?
 
-  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document        Document         @relation(fields: [documentId], references: [id], onDelete: Cascade)
   documentVersion DocumentVersion? @relation(fields: [documentVersionId], references: [id], onDelete: Cascade)
-  sharedWith User     @relation("DocumentShareRecipient", fields: [sharedWithUserId], references: [id], onDelete: Cascade)
-  sharedBy   User     @relation("DocumentShareSender", fields: [sharedByUserId], references: [id], onDelete: Restrict)
+  sharedWith      User             @relation("DocumentShareRecipient", fields: [sharedWithUserId], references: [id], onDelete: Cascade)
+  sharedBy        User             @relation("DocumentShareSender", fields: [sharedByUserId], references: [id], onDelete: Restrict)
 
   @@index([documentId, revokedAt])
   @@index([documentVersionId, revokedAt])
@@ -293,6 +332,9 @@ model DocumentVersion {
   fileSize         BigInt
   checksumSha256   String
 
+  documentDate DateTime? @db.Date
+  expiredAt    DateTime? @db.Date
+
   changeNotes String?
 
   uploadedById String @db.Uuid
@@ -300,11 +342,11 @@ model DocumentVersion {
   sharedToAllAt   DateTime?
   sharedToAllById String?   @db.Uuid
 
-  isOriginal Boolean @default(false)
-  isObsolete    Boolean   @default(false)
-  obsoleteAt    DateTime?
+  isOriginal     Boolean   @default(false)
+  isObsolete     Boolean   @default(false)
+  obsoleteAt     DateTime?
   obsoleteReason String?
-  obsoletedById String?   @db.Uuid
+  obsoletedById  String?   @db.Uuid
 
   sharedToAllBy User? @relation("VersionSharedToAll", fields: [sharedToAllById], references: [id], onDelete: SetNull)
 
@@ -313,9 +355,14 @@ model DocumentVersion {
   document   Document @relation(fields: [documentId], references: [id])
   uploadedBy User     @relation("VersionUploader", fields: [uploadedById], references: [id])
 
-  approvalRequests ApprovalRequest[]
+  workingCopies          WorkingCopy[]          @relation("WorkingCopySourceVersion")
+  temporaryWorkingCopies TemporaryWorkingCopy[]
 
-  shares DocumentShare[]
+  approvalRequests          ApprovalRequest[] @relation("ApprovalDocumentVersion")
+  publishedApprovalRequests ApprovalRequest[] @relation("ApprovalPublishedVersion")
+
+  shares         DocumentShare[]
+  audienceGrants DocumentVersionAudienceGrant[]
 
   createdAt DateTime @default(now())
 
@@ -323,27 +370,163 @@ model DocumentVersion {
   @@index([documentId])
 }
 
+model DocumentVersionAudienceGrant {
+  id                String                       @id @default(uuid()) @db.Uuid
+  documentVersionId String                       @db.Uuid
+  sharedByUserId    String?                      @db.Uuid
+  scope             DocumentVersionAudienceScope
+  departmentId      String?                      @db.Uuid
+  isLegacy          Boolean                      @default(false)
+  createdAt         DateTime                     @default(now())
+  revokedAt         DateTime?
+
+  version    DocumentVersion               @relation(fields: [documentVersionId], references: [id], onDelete: Cascade)
+  sharedBy   User?                         @relation("VersionAudienceGrantSender", fields: [sharedByUserId], references: [id], onDelete: SetNull)
+  department Department?                   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  roles      DocumentVersionAudienceRole[]
+
+  @@index([documentVersionId, revokedAt])
+  @@index([sharedByUserId, revokedAt])
+  @@index([departmentId, revokedAt])
+}
+
+model DocumentVersionAudienceRole {
+  audienceGrantId String @db.Uuid
+  roleId          String @db.Uuid
+
+  audienceGrant DocumentVersionAudienceGrant @relation(fields: [audienceGrantId], references: [id], onDelete: Cascade)
+  role          Role                         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([audienceGrantId, roleId])
+  @@index([roleId, audienceGrantId])
+}
+
+model WorkingCopy {
+  id              String @id @default(uuid()) @db.Uuid
+  documentId      String @db.Uuid
+  sourceVersionId String @db.Uuid
+  createdById     String @db.Uuid
+
+  originalFileName String
+  storageKey       String @unique
+  mimeType         String
+  fileSize         BigInt
+  checksumSha256   String
+
+  status    WorkingCopyStatus @default(DRAFT)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  document      Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  sourceVersion DocumentVersion @relation("WorkingCopySourceVersion", fields: [sourceVersionId], references: [id], onDelete: Restrict)
+  createdBy     User            @relation("WorkingCopyCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  approvalRequests ApprovalRequest[]
+
+  @@index([documentId, status])
+  @@index([sourceVersionId])
+  @@index([createdById, status])
+}
+
+model DocumentEditLock {
+  id         String @id @default(uuid()) @db.Uuid
+  documentId String @unique @db.Uuid
+  userId     String @db.Uuid
+
+  lockToken String @unique
+
+  lastHeartbeatAt DateTime @default(now())
+  expiresAt       DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model TemporaryWorkingCopy {
+  id              String @id @default(uuid()) @db.Uuid
+  documentId      String @db.Uuid
+  sourceVersionId String @db.Uuid
+  createdById     String @db.Uuid
+
+  originalFileName String
+  storageKey       String @unique
+  mimeType         String
+  fileSize         BigInt
+  checksumSha256   String
+
+  lastActivityAt DateTime @default(now())
+  expiresAt      DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  document      Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  sourceVersion DocumentVersion @relation(fields: [sourceVersionId], references: [id], onDelete: Restrict)
+  createdBy     User            @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdById])
+  @@index([sourceVersionId])
+  @@index([createdById])
+  @@index([expiresAt])
+}
+
 // ==========================================
 // DYNAMIC APPROVAL WORKFLOW
 // ==========================================
 
 model ApprovalWorkflow {
-  id             String @id @default(uuid()) @db.Uuid
-  documentTypeId String @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
-  name        String
-  description String?
-  version     Int     @default(1)
-  isActive    Boolean @default(true)
+  name                      String
+  description               String?
+  version                   Int       @default(1)
+  isActive                  Boolean   @default(true)
+  appliesToAllDocumentTypes Boolean   @default(true)
+  archivedAt                DateTime?
 
-  documentType DocumentType      @relation(fields: [documentTypeId], references: [id])
-  steps        ApprovalStep[]
-  requests     ApprovalRequest[]
+  classificationMappings ApprovalWorkflowClassification[]
+  documentTypeMappings   ApprovalWorkflowDocumentType[]
+  steps                  ApprovalStep[]
+  requests               ApprovalRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([documentTypeId, version])
+  @@unique([name, version])
+}
+
+model ApprovalWorkflowClassification {
+  id             String                 @id @default(uuid()) @db.Uuid
+  workflowId     String                 @db.Uuid
+  classification DocumentClassification
+
+  createdAt DateTime @default(now())
+
+  workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowId, classification])
+  @@index([classification])
+}
+
+model ApprovalWorkflowDocumentType {
+  id             String @id @default(uuid()) @db.Uuid
+  workflowId     String @db.Uuid
+  documentTypeId String @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  documentType DocumentType @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowId, documentTypeId])
+  @@index([documentTypeId])
 }
 
 model ApprovalStep {
@@ -373,27 +556,48 @@ model ApprovalStep {
 // ==========================================
 
 model ApprovalRequest {
-  id                String @id @default(uuid()) @db.Uuid
-  documentId        String @db.Uuid
-  documentVersionId String @db.Uuid
-  workflowId        String @db.Uuid
+  id                 String  @id @default(uuid()) @db.Uuid
+  documentId         String  @db.Uuid
+  documentVersionId  String? @db.Uuid
+  workingCopyId      String? @db.Uuid
+  publishedVersionId String? @db.Uuid
+  workflowId         String? @db.Uuid
+  workflowName       String
+  workflowVersion    Int
 
   submittedById String @db.Uuid
 
-  status ApprovalRequestStatus @default(IN_PROGRESS)
+  // Revision metadata snapshot
+  documentDate DateTime?     @db.Date
+  expiredAt    DateTime?     @db.Date
+  revisionType RevisionType?
+  changeNotes  String?
+
+  status           ApprovalRequestStatus @default(IN_PROGRESS)
+  currentStepOrder Int                   @default(1)
 
   submittedAt DateTime  @default(now())
   completedAt DateTime?
 
-  document        Document         @relation(fields: [documentId], references: [id])
-  documentVersion DocumentVersion  @relation(fields: [documentVersionId], references: [id])
-  workflow        ApprovalWorkflow @relation(fields: [workflowId], references: [id])
-  submittedBy     User             @relation("ApprovalSubmitter", fields: [submittedById], references: [id])
+  document Document @relation(fields: [documentId], references: [id])
+
+  documentVersion DocumentVersion? @relation("ApprovalDocumentVersion", fields: [documentVersionId], references: [id])
+
+  workingCopy WorkingCopy? @relation(fields: [workingCopyId], references: [id], onDelete: Restrict)
+
+  publishedVersion DocumentVersion? @relation("ApprovalPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: Restrict)
+
+  workflow    ApprovalWorkflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  submittedBy User              @relation("ApprovalSubmitter", fields: [submittedById], references: [id])
 
   steps ApprovalStepInstance[]
 
+  actionLogs ApprovalActionLog[]
+
   @@index([documentId])
   @@index([documentVersionId])
+  @@index([workingCopyId])
+  @@index([publishedVersionId])
   @@index([status])
 }
 
@@ -409,10 +613,12 @@ model ApprovalStepInstance {
   assignedUserId String? @db.Uuid
   actedById      String? @db.Uuid
 
+  departmentScope      WorkflowDepartmentScope @default(DOCUMENT_DEPARTMENT)
+  specificDepartmentId String?                 @db.Uuid
+
   status   ApprovalStepStatus @default(PENDING)
   comments String?
-
-  actedAt DateTime?
+  actedAt  DateTime?
 
   approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
 
@@ -420,10 +626,34 @@ model ApprovalStepInstance {
   assignedUser User? @relation("AssignedApprover", fields: [assignedUserId], references: [id])
   actedBy      User? @relation("StepActor", fields: [actedById], references: [id])
 
+  specificDepartment Department? @relation("InstanceSpecificDepartment", fields: [specificDepartmentId], references: [id], onDelete: Restrict)
+
   signature DigitalSignature?
 
   @@unique([approvalRequestId, stepOrder])
   @@index([assignedUserId, status])
+  @@index([specificDepartmentId])
+}
+
+model ApprovalActionLog {
+  id                String @id @default(uuid()) @db.Uuid
+  approvalRequestId String @db.Uuid
+  actorUserId       String @db.Uuid
+
+  action ApprovalDecisionAction
+
+  comments        String
+  fromStepOrder   Int?
+  targetStepOrder Int?
+
+  createdAt DateTime @default(now())
+
+  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([approvalRequestId, createdAt])
+  @@index([actorUserId])
 }
 
 // ==========================================

@@ -17,10 +17,12 @@ import { EmailTemplateService } from '../email/email-template.service.js';
 
 import { ApproveRegistrationDto } from './dto/approve-registration.dto.js';
 import { RejectRegistrationDto } from './dto/reject-registration.dto.js';
+import { AuthorizationStateLockService } from '../authorization/services/authorization-state-lock.service.js';
 
 interface RegistrationMetadata {
   ipAddress?: string;
   userAgent?: string;
+  requestId?: string;
 }
 
 @Injectable()
@@ -244,6 +246,10 @@ export class RegistrationService {
     const activationUrl = `${webUrl.replace(/\/$/, '')}/activate-account?token=${rawToken}`;
 
     const result = await this.prisma.$transaction(async (tx) => {
+      await AuthorizationStateLockService.acquire(tx, {
+        operation: 'registration.approve',
+        requestId: metadata.requestId,
+      });
       // Mengunci baris agar dua admin tidak menyetujui permohonan yang sama.
       await tx.$queryRaw`
       SELECT "id"
@@ -372,25 +378,27 @@ export class RegistrationService {
         },
       });
 
+      await this.auditLog.logInTransaction(tx, {
+        actorUserId: actor.id,
+        action: 'REGISTRATION_APPROVED',
+        entityType: 'REGISTRATION_REQUEST',
+        entityId: id,
+        ipAddress: metadata.ipAddress,
+        userAgent: metadata.userAgent,
+        metadata: {
+          requestId: metadata.requestId,
+          createdUserId: user.id,
+          roleCode: role.code,
+          departmentId: department.id,
+          outcome: 'SUCCEEDED',
+        },
+      });
+
       return {
         user,
         roleCode: role.code,
         departmentId: department.id,
       };
-    });
-
-    await this.auditLog.log({
-      actorUserId: actor.id,
-      action: 'REGISTRATION_APPROVED',
-      entityType: 'REGISTRATION_REQUEST',
-      entityId: id,
-      ipAddress: metadata.ipAddress,
-      userAgent: metadata.userAgent,
-      metadata: {
-        createdUserId: result.user.id,
-        roleCode: result.roleCode,
-        departmentId: result.departmentId,
-      },
     });
 
     // Kirim email setelah transaksi database berhasil.

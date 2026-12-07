@@ -15,6 +15,7 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
 
 import { RolesGuard } from './guards/roles.guard.js';
 import { PermissionsGuard } from './guards/permissions.guard.js';
+import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 
 import { PasswordResetService } from './services/password-reset.service.js';
 
@@ -49,6 +50,7 @@ import { AuthorizationModule } from '../authorization/authorization.module.js';
   providers: [
     AuthService,
     JwtStrategy,
+    JwtAuthGuard,
     RolesGuard,
     PermissionsGuard,
     PasswordResetService,

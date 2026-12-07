@@ -1,7 +1,14 @@
-
-import { LogOut, Menu, ChevronDown, UserRound, ShieldCheck } from "lucide-react";
+import {
+  LogOut,
+  Menu,
+  ChevronDown,
+  UserRound,
+  ShieldCheck,
+} from "lucide-react";
 
 import type { DashboardUser, WorkspaceRole } from "./dashboard.types";
+
+import { UserProfileService } from "../dashboard/user-profile/UserProfile.service";
 
 import { getWorkspaceConfig } from "./dashboard.workspace";
 
@@ -58,9 +65,12 @@ export default function DashboardHeader({
     .join("")
     .toUpperCase();
 
+  const profilePhotoUrl = UserProfileService.getProfilePhotoUrl(
+    user.profileImageUrl ?? null,
+  );
+
   return (
     <header className="relative z-30 flex h-20 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-5 sm:px-8">
-
       {/* Page Information */}
       <div className="flex min-w-0 items-center gap-3">
         <button
@@ -85,7 +95,6 @@ export default function DashboardHeader({
 
       {/* Profile Dropdown */}
       <div className="relative">
-
         {/* Profile Trigger */}
         <button
           type="button"
@@ -93,9 +102,7 @@ export default function DashboardHeader({
           aria-expanded={profileOpen}
           aria-haspopup="menu"
           className={`group flex items-center gap-3 rounded-xl p-2 transition-all duration-200 ${
-            profileOpen
-              ? "bg-slate-50"
-              : "hover:bg-slate-50"
+            profileOpen ? "bg-slate-50" : "hover:bg-slate-50"
           }`}
         >
           <div className="hidden text-right sm:block">
@@ -103,14 +110,20 @@ export default function DashboardHeader({
               {user.fullName}
             </p>
 
-            <p className="mt-0.5 text-xs text-slate-400">
-              {roleLabels[role]}
-            </p>
+            <p className="mt-0.5 text-xs text-slate-400">{roleLabels[role]}</p>
           </div>
 
           {/* Avatar */}
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-edw-teal to-[#087D83] text-sm font-bold text-white shadow-sm ring-2 ring-white transition-all duration-200 group-hover:shadow-md group-hover:ring-edw-teal/20">
-            {initials}
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-edw-teal to-[#087D83] text-sm font-bold text-white shadow-sm ring-2 ring-white transition-all duration-200 group-hover:shadow-md group-hover:ring-edw-teal/20">
+            {profilePhotoUrl ? (
+              <img
+                src={profilePhotoUrl}
+                alt="Profile"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              initials
+            )}
           </div>
 
           <ChevronDown
@@ -131,11 +144,9 @@ export default function DashboardHeader({
               : "invisible pointer-events-none translate-y-2 scale-95 opacity-0"
           }`}
         >
-
           {/* Profile Information */}
           <div className="rounded-xl bg-slate-50/80 p-4">
             <div className="flex items-center gap-3">
-
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-edw-teal to-[#087D83] text-base font-bold text-white shadow-sm">
                 {initials}
               </div>
@@ -167,7 +178,6 @@ export default function DashboardHeader({
 
           {/* Menu Actions */}
           <div className="space-y-1 p-1 pt-2">
-
             <button
               type="button"
               role="menuitem"
@@ -205,7 +215,6 @@ export default function DashboardHeader({
                 </p>
               </div>
             </button>
-
           </div>
         </div>
       </div>
