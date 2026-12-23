@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -21,16 +22,138 @@ import {
   ApprovalDecisionAction,
   ApprovalRequestStatus,
   DocumentClassification,
+  NotificationType,
   Prisma,
 } from '../generated/prisma/client.js';
 
+import { SettingsService } from '../settings/settings.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+
 @Injectable()
 export class ApprovalsService {
+  private readonly logger = new Logger(ApprovalsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
     private readonly documentsService: DocumentsService,
+    private readonly settingsService: SettingsService,
+    private readonly notificationsService: NotificationsService,
   ) {}
+
+  private async createApprovalNotification(params: {
+    recipientId: string;
+    type: NotificationType;
+    title: string;
+    message: string;
+    data?: Prisma.InputJsonValue;
+  }): Promise<void> {
+    try {
+      const isEnabled = await this.settingsService.getBooleanSetting(
+        'notification.approval_enabled',
+      );
+
+      if (!isEnabled) {
+        return;
+      }
+
+      await this.notificationsService.createNotification({
+        recipientId: params.recipientId,
+        type: params.type,
+        title: params.title,
+        message: params.message,
+        data: params.data,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Gagal membuat notifikasi approval untuk user ${params.recipientId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  private async getApprovalStepRecipientIds(params: {
+    approverRoleId: string;
+    departmentScope: string;
+    specificDepartmentId: string | null;
+    documentDepartmentId: string | null;
+    assignedUserId: string | null;
+    isRevision: boolean;
+  }): Promise<string[]> {
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+      },
+      select: {
+        id: true,
+        departmentId: true,
+        userRoles: {
+          select: {
+            role: {
+              select: {
+                id: true,
+                code: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return users
+      .filter((user) => {
+        // User harus memiliki role approver yang sesuai.
+        const hasApproverRole = user.userRoles.some(
+          ({ role }) => role.id === params.approverRoleId,
+        );
+
+        // Assignment hanya berlaku untuk approval dokumen biasa.
+        // Pengajuan revisi tidak dibatasi assignedUserId.
+        if (
+          !params.isRevision &&
+          params.assignedUserId &&
+          user.id !== params.assignedUserId
+        ) {
+          return false;
+        }
+
+        if (!hasApproverRole) {
+          return false;
+        }
+
+        // Revisi dengan role DOCUMENT_CONTROL
+        // tidak dibatasi oleh department.
+        const isDocumentControlRevision =
+          params.isRevision &&
+          user.userRoles.some(
+            ({ role }) =>
+              role.id === params.approverRoleId &&
+              role.code === 'DOCUMENT_CONTROL',
+          );
+
+        if (isDocumentControlRevision) {
+          return true;
+        }
+
+        // Scope mengikuti aturan Approval Inbox.
+        if (params.departmentScope === 'DOCUMENT_DEPARTMENT') {
+          return (
+            !!user.departmentId &&
+            user.departmentId === params.documentDepartmentId
+          );
+        }
+
+        if (params.departmentScope === 'SPECIFIC_DEPARTMENT') {
+          return (
+            !!params.specificDepartmentId &&
+            user.departmentId === params.specificDepartmentId
+          );
+        }
+
+        // ANY_DEPARTMENT tidak memiliki pembatasan department.
+        return true;
+      })
+      .map((user) => user.id);
+  }
 
   // ==========================================
   // CREATE APPROVAL WORKFLOW TEMPLATE
@@ -1631,7 +1754,7 @@ export class ApprovalsService {
     const roleIds = user.userRoles.map(({ role }) => role.id);
 
     if (roleIds.length === 0) {
-      return { data: [], total: 0 };
+      return { data: [], total: 0, returnedRequests: [] };
     }
 
     const requests = await this.prisma.approvalRequest.findMany({
@@ -1798,6 +1921,56 @@ export class ApprovalsService {
     const isDocumentControl = user.userRoles.some(
       ({ role }) => role.code === 'DOCUMENT_CONTROL',
     );
+    const returnedRequests = await this.prisma.approvalRequest.findMany({
+      where: {
+        submittedById: userId,
+        status: 'RETURNED',
+        revisionType: { not: null },
+        document: { deletedAt: null },
+        workingCopy: {
+          is: {
+            createdById: userId,
+            status: 'DRAFT',
+          },
+        },
+      },
+      orderBy: [{ completedAt: 'desc' }, { submittedAt: 'desc' }],
+      select: {
+        id: true,
+        status: true,
+        submittedAt: true,
+        completedAt: true,
+        documentDate: true,
+        expiredAt: true,
+        revisionType: true,
+        changeNotes: true,
+        document: {
+          select: {
+            id: true,
+            documentNumber: true,
+            title: true,
+          },
+        },
+        workingCopy: {
+          select: {
+            id: true,
+            originalFileName: true,
+            mimeType: true,
+            status: true,
+          },
+        },
+        actionLogs: {
+          where: { action: 'RETURN_TO_SUBMITTER' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: {
+            comments: true,
+            createdAt: true,
+            actor: { select: { fullName: true } },
+          },
+        },
+      },
+    });
     const recentDecisions = isDocumentControl
       ? await this.prisma.approvalRequest.findMany({
           where: {
@@ -1874,6 +2047,7 @@ export class ApprovalsService {
         ).length,
       })),
       total: inbox.length,
+      returnedRequests,
       recentDecisions: recentDecisions.map((request) => ({
         id: request.id,
         status: request.status,
@@ -1898,18 +2072,16 @@ export class ApprovalsService {
     });
 
     const codes = user?.userRoles.map(({ role }) => role.code) ?? [];
-    const isDocumentControl = codes.includes('DOCUMENT_CONTROL');
     const isDepartmentHead = codes.includes('DEPARTMENT_HEAD');
-    if (!user?.isActive || (!isDocumentControl && !isDepartmentHead)) {
-      throw new ForbiddenException('Akses Review Requests tidak tersedia.');
-    }
-    if (!isDocumentControl && !user.departmentId) {
+
+    if (!user?.isActive || !isDepartmentHead || !user.departmentId) {
       throw new ForbiddenException('Akses Review Requests tidak tersedia.');
     }
 
     return {
-      departmentId: isDocumentControl ? null : user.departmentId,
-      isDocumentControl,
+      departmentId: user.departmentId,
+      isDocumentControl: false,
+      isDepartmentHead,
     };
   }
 
@@ -2123,6 +2295,16 @@ export class ApprovalsService {
             },
           },
 
+          workingCopy: {
+            select: {
+              id: true,
+              originalFileName: true,
+              mimeType: true,
+              status: true,
+              createdById: true,
+            },
+          },
+
           workflow: {
             select: {
               id: true,
@@ -2188,8 +2370,24 @@ export class ApprovalsService {
           throw new NotFoundException('Pengajuan tidak ditemukan.');
         }
 
+        const canEditReturnedRevision =
+          scope.isDepartmentHead &&
+          request.status === 'RETURNED' &&
+          request.submittedBy.id === userId &&
+          request.workingCopy?.createdById === userId &&
+          request.workingCopy.status === 'DRAFT';
+
         return {
           ...request,
+          workingCopy: request.workingCopy
+            ? {
+                id: request.workingCopy.id,
+                originalFileName: request.workingCopy.originalFileName,
+                mimeType: request.workingCopy.mimeType,
+                status: request.workingCopy.status,
+              }
+            : null,
+          canEditReturnedRevision,
           workflow: {
             id: request.workflow?.id ?? null,
             name: request.workflowName,
@@ -2869,9 +3067,104 @@ export class ApprovalsService {
     // CREATE APPROVAL REQUEST
     // ==========================================
 
+    // ==========================================
+    // CREATE APPROVAL REQUEST
+    // ==========================================
+
     const result = await this.prisma.$transaction(async (tx) => {
+      // ==========================================
+      // 1. LOCK MASTER DOCUMENT
+      // ==========================================
+
+      const lockedDocument = await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`
+          SELECT "id"
+          FROM "Document"
+          WHERE "id" = ${documentId}::uuid
+            AND "deletedAt" IS NULL
+          FOR UPDATE
+        `,
+      );
+
+      if (lockedDocument.length !== 1) {
+        throw new NotFoundException(
+          'Dokumen tidak ditemukan atau sudah dihapus.',
+        );
+      }
+
+      // ==========================================
+      // 2. CHECK ACTIVE APPROVAL REQUEST
+      // ==========================================
+
+      const activeRequest = await tx.approvalRequest.findFirst({
+        where: {
+          documentId,
+          status: 'IN_PROGRESS',
+        },
+        select: {
+          id: true,
+          workingCopyId: true,
+          submittedAt: true,
+        },
+      });
+
+      if (activeRequest) {
+        throw new ConflictException({
+          message:
+            'Dokumen sudah memiliki Approval Request yang sedang berlangsung.',
+          code: 'DOCUMENT_APPROVAL_IN_PROGRESS',
+          data: {
+            documentId,
+            approvalRequestId: activeRequest.id,
+            workingCopyId: activeRequest.workingCopyId,
+            submittedAt: activeRequest.submittedAt,
+          },
+        });
+      }
+
+      // A Working Copy already attached to an approval can only be submitted
+      // again after a revision request for that same copy was returned to its
+      // submitter. New, unattached Working Copies keep the existing first-submit
+      // path.
+      const previousRequests = await tx.approvalRequest.findMany({
+        where: {
+          documentId,
+          workingCopyId,
+        },
+        select: {
+          status: true,
+          submittedById: true,
+          revisionType: true,
+        },
+      });
+
+      if (
+        previousRequests.length > 0 &&
+        !previousRequests.some(
+          (request) =>
+            request.status === 'RETURNED' &&
+            request.submittedById === userId &&
+            request.revisionType !== null,
+        )
+      ) {
+        throw new ConflictException(
+          'Working Copy yang sudah pernah diajukan hanya dapat dikirim kembali setelah revisi dikembalikan kepada pengaju.',
+        );
+      }
+
+      // ==========================================
+      // 3. LOCK AND VALIDATE WORKFLOW
+      // ==========================================
+
       const routableWorkflow = await tx.$queryRaw<Array<{ id: string }>>(
-        Prisma.sql`SELECT "id" FROM "ApprovalWorkflow" WHERE "id" = ${workflow.id}::uuid AND "isActive" = true AND "archivedAt" IS NULL FOR UPDATE`,
+        Prisma.sql`
+          SELECT "id"
+          FROM "ApprovalWorkflow"
+          WHERE "id" = ${workflow.id}::uuid
+            AND "isActive" = true
+            AND "archivedAt" IS NULL
+          FOR UPDATE
+        `,
       );
 
       if (routableWorkflow.length !== 1) {
@@ -2879,6 +3172,10 @@ export class ApprovalsService {
           'Approval Workflow sudah diarsipkan atau tidak lagi aktif untuk pengajuan baru.',
         );
       }
+
+      // ==========================================
+      // 4. CLAIM WORKING COPY
+      // ==========================================
 
       const updated = await tx.workingCopy.updateMany({
         where: {
@@ -2904,6 +3201,10 @@ export class ApprovalsService {
         );
       }
 
+      // ==========================================
+      // 5. CREATE APPROVAL REQUEST
+      // ==========================================
+
       const approvalRequest = await tx.approvalRequest.create({
         data: {
           documentId,
@@ -2923,7 +3224,9 @@ export class ApprovalsService {
         },
       });
 
-      // Snapshot workflow steps.
+      // ==========================================
+      // 6. SNAPSHOT WORKFLOW STEPS
+      // ==========================================
 
       await tx.approvalStepInstance.createMany({
         data: workflow.steps.map((step) => ({
@@ -2964,6 +3267,42 @@ export class ApprovalsService {
         expiredAt: dto.expiredAt ?? null,
       },
     });
+
+    // ==========================================
+    // NOTIFY FIRST APPROVAL STEP
+    // ==========================================
+
+    const firstStep = workflow.steps[0];
+
+    const recipientIds = await this.getApprovalStepRecipientIds({
+      assignedUserId: null,
+      approverRoleId: firstStep.approverRoleId,
+      departmentScope: firstStep.departmentScope,
+      specificDepartmentId: firstStep.specificDepartmentId,
+      documentDepartmentId: document.departmentId,
+      isRevision: dto.revisionType !== null,
+    });
+
+    await Promise.all(
+      recipientIds.map((recipientId) =>
+        this.createApprovalNotification({
+          recipientId,
+          type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
+          title: 'Pengajuan Dokumen Baru',
+          message: `Dokumen ${document.documentNumber} - ${document.title} menunggu persetujuan Anda.`,
+          data: {
+            approvalRequestId: result.id,
+            documentId: document.id,
+            documentNumber: document.documentNumber,
+            documentTitle: document.title,
+            workingCopyId,
+            stepOrder: firstStep.stepOrder,
+            stepName: firstStep.name,
+            revisionType: dto.revisionType ?? null,
+          },
+        }),
+      ),
+    );
 
     return {
       message: 'Working Copy berhasil diajukan untuk approval.',
@@ -3305,6 +3644,99 @@ export class ApprovalsService {
       metadata: result,
     });
 
+    // ==========================================
+    // NOTIFY AFTER APPROVAL
+    // ==========================================
+
+    try {
+      const approvalRequest = await this.prisma.approvalRequest.findUnique({
+        where: {
+          id: approvalRequestId,
+        },
+        select: {
+          id: true,
+          submittedById: true,
+          revisionType: true,
+          document: {
+            select: {
+              id: true,
+              documentNumber: true,
+              title: true,
+              departmentId: true,
+            },
+          },
+          steps: {
+            where: {
+              stepOrder: result.nextStep?.stepOrder,
+            },
+            select: {
+              stepOrder: true,
+              stepName: true,
+              approverRoleId: true,
+              assignedUserId: true,
+              departmentScope: true,
+              specificDepartmentId: true,
+            },
+          },
+        },
+      });
+
+      if (approvalRequest) {
+        // Semua tahapan sudah selesai.
+        if (result.status === 'APPROVED') {
+          await this.createApprovalNotification({
+            recipientId: approvalRequest.submittedById,
+            type: NotificationType.DOCUMENT_APPROVAL_RESULT,
+            title: 'Dokumen Disetujui',
+            message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} telah disetujui.`,
+            data: {
+              approvalRequestId,
+              documentId: approvalRequest.document.id,
+              documentNumber: approvalRequest.document.documentNumber,
+              status: 'APPROVED',
+            },
+          });
+        } else {
+          // Lanjutkan ke tahapan approval berikutnya.
+          const nextStep = approvalRequest.steps[0];
+
+          if (nextStep.approverRoleId) {
+            const recipientIds = await this.getApprovalStepRecipientIds({
+              approverRoleId: nextStep.approverRoleId,
+              assignedUserId: nextStep.assignedUserId,
+              departmentScope: nextStep.departmentScope,
+              specificDepartmentId: nextStep.specificDepartmentId,
+              documentDepartmentId: approvalRequest.document.departmentId,
+              isRevision: approvalRequest.revisionType !== null,
+            });
+
+            await Promise.all(
+              recipientIds.map((recipientId) =>
+                this.createApprovalNotification({
+                  recipientId,
+                  type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
+                  title: 'Menunggu Persetujuan Dokumen',
+                  message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} menunggu persetujuan Anda.`,
+                  data: {
+                    approvalRequestId,
+                    documentId: approvalRequest.document.id,
+                    documentNumber: approvalRequest.document.documentNumber,
+                    stepOrder: nextStep.stepOrder,
+                    stepName: nextStep.stepName,
+                  },
+                }),
+              ),
+            );
+          }
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Gagal memproses notifikasi approval ${approvalRequestId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
     return {
       message:
         result.status === 'APPROVED'
@@ -3559,6 +3991,46 @@ export class ApprovalsService {
       entityId: approvalRequestId,
       metadata: result,
     });
+
+    // ==========================================
+    // NOTIFY SUBMITTER ABOUT REJECTION
+    // ==========================================
+    try {
+      const approvalRequest = await this.prisma.approvalRequest.findUnique({
+        where: { id: approvalRequestId },
+        select: {
+          submittedById: true,
+          document: {
+            select: {
+              id: true,
+              documentNumber: true,
+              title: true,
+            },
+          },
+        },
+      });
+
+      if (approvalRequest) {
+        await this.createApprovalNotification({
+          recipientId: approvalRequest.submittedById,
+          type: NotificationType.DOCUMENT_APPROVAL_RESULT,
+          title: 'Pengajuan Dokumen Ditolak',
+          message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} ditolak. Silakan periksa catatan penolakan.`,
+          data: {
+            approvalRequestId,
+            documentId: approvalRequest.document.id,
+            documentNumber: approvalRequest.document.documentNumber,
+            status: 'REJECTED',
+            comments: result.comments,
+          },
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Gagal memproses notifikasi penolakan approval ${approvalRequestId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
 
     return {
       message: 'Approval berhasil ditolak.',
@@ -3847,6 +4319,46 @@ export class ApprovalsService {
       metadata: result,
     });
 
+    // ==========================================
+    // NOTIFY SUBMITTER ABOUT RETURNED WORKING COPY
+    // ==========================================
+    try {
+      const approvalRequest = await this.prisma.approvalRequest.findUnique({
+        where: { id: approvalRequestId },
+        select: {
+          document: {
+            select: {
+              id: true,
+              documentNumber: true,
+              title: true,
+            },
+          },
+        },
+      });
+
+      if (approvalRequest) {
+        await this.createApprovalNotification({
+          recipientId: result.submittedById,
+          type: NotificationType.DOCUMENT_APPROVAL_RESULT,
+          title: 'Working Copy Dikembalikan',
+          message: `Working Copy dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} dikembalikan untuk diperbaiki. Silakan periksa catatan dari approver.`,
+          data: {
+            approvalRequestId,
+            workingCopyId: result.workingCopyId,
+            documentId: approvalRequest.document.id,
+            documentNumber: approvalRequest.document.documentNumber,
+            status: 'RETURNED',
+            comments: result.comments,
+          },
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Gagal memproses notifikasi pengembalian Working Copy ${approvalRequestId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
     return {
       message: 'Working Copy berhasil dikembalikan kepada pembuat dokumen.',
       data: result,
@@ -3870,7 +4382,7 @@ export class ApprovalsService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       // ==========================================
-      // VALIDATE USER
+      // 1. VALIDATE USER
       // ==========================================
 
       const user = await tx.user.findUnique({
@@ -3897,7 +4409,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // GET APPROVAL REQUEST
+      // 2. GET APPROVAL REQUEST
       // ==========================================
 
       const approvalRequest = await tx.approvalRequest.findUnique({
@@ -3930,7 +4442,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE CURRENT STEP
+      // 3. VALIDATE CURRENT STEP
       // ==========================================
 
       const currentStep = approvalRequest.steps.find(
@@ -3946,7 +4458,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE ROLLBACK TARGET
+      // 4. VALIDATE ROLLBACK TARGET
       // ==========================================
 
       if (dto.targetStepOrder >= currentStep.stepOrder) {
@@ -3972,13 +4484,15 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE APPROVER ROLE
+      // 5. VALIDATE APPROVER ROLE
       // ==========================================
 
       const isRevisionRequest = approvalRequest.revisionType !== null;
+
       const hasDocumentControlRole = user.userRoles.some(
         ({ role }) => role.code === 'DOCUMENT_CONTROL',
       );
+
       const hasRequiredRole = user.userRoles.some(
         ({ role }) => role.id === currentStep.approverRoleId,
       );
@@ -3990,7 +4504,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE ASSIGNED USER
+      // 6. VALIDATE ASSIGNED USER
       // ==========================================
 
       if (
@@ -4004,7 +4518,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE DEPARTMENT SCOPE
+      // 7. VALIDATE DEPARTMENT SCOPE
       // ==========================================
 
       if (
@@ -4036,7 +4550,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // ATOMIC APPROVAL REQUEST TRANSITION
+      // 8. ATOMIC APPROVAL REQUEST TRANSITION
       // ==========================================
 
       const updatedRequest = await tx.approvalRequest.updateMany({
@@ -4058,7 +4572,7 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // RESET TARGET AND SUBSEQUENT STEPS
+      // 9. RESET TARGET AND SUBSEQUENT STEPS
       // ==========================================
 
       await tx.approvalStepInstance.updateMany({
@@ -4077,7 +4591,7 @@ export class ApprovalsService {
       });
 
       // ==========================================
-      // SAVE IMMUTABLE ACTION HISTORY
+      // 10. SAVE IMMUTABLE ACTION HISTORY
       // ==========================================
 
       await tx.approvalActionLog.create({
@@ -4107,7 +4621,7 @@ export class ApprovalsService {
     });
 
     // ==========================================
-    // AUDIT LOG
+    // 11. AUDIT LOG
     // ==========================================
 
     await this.auditLog.log({

@@ -16,6 +16,8 @@ import axios from "axios";
 import registrationService from "./registration.service";
 import ApprovalModal from "./ApprovalModal";
 
+import { toast } from "sonner";
+
 import type {
   RegistrationDetail as RegistrationDetailType,
   RegistrationStatus,
@@ -137,11 +139,15 @@ export default function RegistrationDetail({
   const handleApprovalSuccess = async (emailSent: boolean) => {
     setShowApprovalModal(false);
 
-    window.alert(
-      emailSent
-        ? "Registration approved successfully. Activation email has been sent."
-        : "Registration approved successfully, but activation email failed to send.",
-    );
+    if (emailSent) {
+      toast.success("Registrasi berhasil disetujui.", {
+        description: "Email aktivasi telah dikirim kepada pendaftar.",
+      });
+    } else {
+      toast.warning("Registrasi berhasil disetujui.", {
+        description: "Namun, email aktivasi gagal dikirim.",
+      });
+    }
 
     await onRefresh();
     onClose();

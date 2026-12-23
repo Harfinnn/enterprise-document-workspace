@@ -1,0 +1,1414 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="site.playground.embedConfigurationPlaygroundOpendo">Embed configuration playground — OpenDoc</title>
+    <meta
+      name="description"
+      content="Change a role, withhold a capability, hide a chrome region or set a brand colour, and watch an embedded OpenDoc editor change, then copy the configuration."
+    />
+    <meta name="author" content="CasualOffice" />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <meta name="theme-color" content="#fbfaf8" />
+    <link rel="icon" href="./opendoc-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <link rel="canonical" href="https://opendoc.casualoffice.org/playground.html" />
+    <link rel="stylesheet" href="./src/fonts.css" />
+    <script src="./src/analytics.js"></script>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpenDoc" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Configure an OpenDoc embed, live" />
+    <meta
+      property="og:description"
+      content="Roles, per-capability policies, chrome regions and white-label tokens, applied to a running editor on the page."
+    />
+    <meta property="og:url" content="https://opendoc.casualoffice.org/playground.html" />
+    <meta property="og:image" content="https://opendoc.casualoffice.org/social/embedding.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="OpenDoc: A document editor inside your product. A framework-free custom element, and a capability contract that the host page decides." />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Configure an OpenDoc embed, live" />
+    <meta
+      name="twitter:description"
+      content="Roles, capabilities, chrome regions and brand tokens, applied to a running editor."
+    />
+    <meta name="twitter:image" content="https://opendoc.casualoffice.org/social/embedding.png" />
+    <meta name="twitter:image:alt" content="OpenDoc: A document editor inside your product. A framework-free custom element, and a capability contract that the host page decides." />
+
+    <link rel="stylesheet" href="./src/marketing.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://opendoc.casualoffice.org/playground.html#webpage",
+            "url": "https://opendoc.casualoffice.org/playground.html",
+            "name": "Embed configuration playground — OpenDoc",
+            "headline": "Configure an embed, and watch it change",
+            "description": "Change a role, withhold a capability, hide a chrome region or set a brand colour, and watch an embedded OpenDoc editor change, then copy the configuration.",
+            "inLanguage": "en",
+            "isPartOf": { "@id": "https://opendoc.casualoffice.org/#website" },
+            "about": { "@id": "https://opendoc.casualoffice.org/#software" },
+            "publisher": { "@id": "https://opendoc.casualoffice.org/#organization" },
+            "license": "https://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://opendoc.casualoffice.org/playground.html#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "OpenDoc",
+                "item": "https://opendoc.casualoffice.org/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Embed the editor",
+                "item": "https://opendoc.casualoffice.org/embedding.html"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Configuration playground",
+                "item": "https://opendoc.casualoffice.org/playground.html"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <style>
+      /* THE PATTERN THIS PAGE IS BUILT ON, named before it was designed (the house
+         rule): the CONFIGURATOR — a compact option panel beside a live preview that
+         never leaves the screen, with the copyable output underneath. It is what
+         TinyMCE's configurator, CKEditor's online builder, the Monaco playground
+         and Stripe's Elements demos all are, and the three properties that make
+         one work are the three this stylesheet has to deliver:
+
+           1. THE PREVIEW IS ALWAYS ON SCREEN. A control you cannot see the effect
+              of is a control you have to remember the effect of. `.pg-live` is
+              sticky at both widths, and `playground.spec.mjs` scrolls to the last
+              control and measures that the frame is still in the viewport.
+           2. THE CONTROLS ARE CONTROLS. One line each, grouped, with counts; the
+              argument lives below the fold or in the note that follows the
+              selected role, not beside every radio.
+           3. THE OUTPUT IS COPYABLE AND EXACT. Unchanged from the first version,
+              and still guarded: the snippet is built from the state the frame was
+              mounted from.
+
+         EVERY COLOUR IS A `marketing.css` TOKEN. `tests/e2e/site-contrast.spec.mjs`
+         discovers this page from the template list and sweeps every text node on it
+         at 1280 and 390, in the one theme the site has — so a token is not enough on
+         its own: `--muted-3` clears 4.5:1 on `--bg` and misses it on the quieter
+         `--surface-2` and `--paper` (HF-189, measured at 4.40 and 4.47). Secondary
+         text here is `--muted-2` or `--muted`, and `--faint*` is never text. The
+         tokens themselves are deliberate (docs/63) and this page is not the place to
+         relitigate them. */
+      .pg {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 30px 20px 72px;
+      }
+
+      /* ---- The fold: one claim, one lede, and the four numbers ---------------- */
+
+      /* Two columns above 900px, because the lede wraps at 68ch and left a third of
+         the page empty to its right — 440px of nothing, measured at 1280. The
+         numbers that fill it are the same derived claims the groups below publish,
+         so the space is spent on the page's own subject rather than on air. */
+      .pg-head {
+        display: grid;
+        gap: 22px 40px;
+        align-items: end;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      @media (min-width: 900px) {
+        .pg-head {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+      }
+      .pg-head h1 {
+        margin: 6px 0 10px;
+        font-size: clamp(1.9rem, 1.2rem + 1.9vw, 2.6rem);
+        line-height: 1.12;
+        letter-spacing: -0.02em;
+      }
+      .pg-lede {
+        margin: 0;
+        max-width: 68ch;
+        color: var(--muted);
+        font-size: 1.02rem;
+        line-height: 1.6;
+      }
+      .pg-stats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius);
+        background: var(--line-2);
+        overflow: hidden;
+      }
+      @media (min-width: 900px) {
+        .pg-stats {
+          grid-template-columns: repeat(4, minmax(96px, auto));
+        }
+      }
+      .pg-stats li {
+        padding: 11px 14px;
+        background: var(--surface);
+        font-size: 0.78rem;
+        line-height: 1.35;
+        color: var(--muted-2);
+      }
+      .pg-stats b {
+        display: block;
+        font-size: 1.28rem;
+        font-weight: 600;
+        line-height: 1.1;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ---- The two panes ----------------------------------------------------- */
+
+      /* Narrow: a flex COLUMN rather than a one-column grid, and that is load
+         bearing rather than a preference. A sticky grid item is confined to its own
+         grid area, which in a single-column grid is one row — so the preview would
+         unstick the moment the controls row began. In a flex column the containing
+         block is the whole `.pg-split`, so the preview stays put for the entire
+         scroll of the controls. `order` puts it first without moving it in the DOM,
+         where the controls stay first for the keyboard. */
+      .pg-split {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        margin-top: 26px;
+      }
+      .pg-live {
+        order: -1;
+        position: sticky;
+        /* Under the site header, which is itself sticky and whose height is not one
+           number: MEASURED at 57px at 1280, 99px from about 560 to 860 where the
+           primary nav wraps, and 121px at 390. A constant would have parked the
+           live card behind the nav on a phone, so `playground.js` measures the
+           header and publishes `--pg-stick`; the fallback here is the desktop
+           height, for the moment before the module runs. */
+        top: calc(var(--pg-stick, 57px) + 8px);
+        z-index: 2;
+        /* A HEIGHT, not a max-height: the card is a flex column whose stage is the
+           only flexible row, so with nothing but a maximum it collapses to the
+           height of its own head — a 150px editor, which a screenshot caught and
+           no assertion would have. */
+        /* Leaves about 300px of viewport for the controls under it, so the
+           preview and the control you are changing are on screen together. */
+        height: calc(100vh - var(--pg-stick, 57px) - 300px);
+        min-height: 300px;
+      }
+      @media (min-width: 1080px) {
+        .pg-split {
+          display: grid;
+          grid-template-columns: minmax(330px, 384px) minmax(0, 1fr);
+          gap: 24px;
+          /* `start`, not the default `stretch`: a stretched item is as tall as its
+             grid area and therefore has nowhere to travel, which is the usual way a
+             sticky sidebar silently does nothing. The earlier version of this page
+             stretched the live card DELIBERATELY, to spend the empty column on more
+             document — that argument is answered better by sticking it, because the
+             room it was filling only existed while the controls were 2,545px tall. */
+          align-items: start;
+        }
+        .pg-controls {
+          grid-column: 1;
+          grid-row: 1;
+        }
+        .pg-live {
+          grid-column: 2;
+          grid-row: 1;
+          order: 0;
+          top: calc(var(--pg-stick, 57px) + 16px);
+          height: calc(100vh - var(--pg-stick, 57px) - 40px);
+        }
+      }
+      .pg-card {
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius);
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+        min-width: 0;
+      }
+      .pg-controls {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      /* ---- A control group --------------------------------------------------- */
+      .pg-group {
+        border: 0;
+        margin: 0;
+        padding: 15px 16px 16px;
+        border-bottom: 1px solid var(--line);
+        min-width: 0;
+      }
+      .pg-group:last-child {
+        border-bottom: 0;
+      }
+      .pg-group > legend {
+        padding: 0;
+        font-size: 0.74rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted-2);
+      }
+      .pg-hint {
+        margin: 5px 0 12px;
+        font-size: 0.82rem;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+      .pg-hint code,
+      .pg-lede code,
+      .pg-note code,
+      .pg-role-note code,
+      .pg .doc-list code,
+      .pg .doc-callout code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+        /* A mono token is one unbreakable word, and at 390px
+           `LayoutManager._applyCustomization` was 24px wider than the viewport.
+           `anywhere` rather than the docs page's `<wbr />` trick because these
+           identifiers have no `/` to break on, and scoped to this page's own
+           classes because the tokens are deliberate (docs/63) and a `word-break`
+           on a shared component would be a restyle. */
+        overflow-wrap: anywhere;
+      }
+
+      /* ---- The switch itself, drawn rather than borrowed ---------------------- */
+
+      /* `appearance: none` and then painted from the site's own tokens, because the
+         user-agent checkbox is the one control on the page that ignored the design
+         system entirely — a blue-grey Chrome square beside Instrument Sans. It stays
+         a real `<input>`: focusable, in the tab order, operated by Space, reported to
+         a screen reader as a checkbox, and `:disabled` is still the browser's. */
+      .pg-check {
+        appearance: none;
+        -webkit-appearance: none;
+        flex: none;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        border: 1px solid var(--line-strong);
+        border-radius: 4px;
+        background: var(--surface);
+        cursor: pointer;
+        display: grid;
+        place-content: center;
+      }
+      .pg-check[type="radio"] {
+        border-radius: 50%;
+      }
+      .pg-check:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      .pg-check:checked {
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+      .pg-check[type="checkbox"]:checked::after {
+        content: "";
+        width: 9px;
+        height: 5px;
+        margin-top: -2px;
+        border: 2px solid var(--accent-ink);
+        border-top: 0;
+        border-right: 0;
+        transform: rotate(-45deg);
+      }
+      .pg-check[type="radio"]:checked::after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent-ink);
+      }
+      .pg-check:disabled {
+        background: var(--surface-2);
+        border-color: var(--line-strong);
+        cursor: not-allowed;
+      }
+      .pg-check:disabled:checked {
+        background: var(--line-strong);
+      }
+      /* One focus ring for every control on the page, including the disclosures and
+         the buttons — the previous version had none at all on its own controls and
+         relied on whatever the user agent drew over a native widget. */
+      .pg-check:focus-visible,
+      .pg-btn:focus-visible,
+      .pg-fold-head:focus-visible,
+      .pg-field input:focus-visible,
+      .pg-field select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      /* ---- Role: five cards, one selected, one note -------------------------- */
+      .pg-choices {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .pg-choice {
+        position: relative;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 3px 10px;
+        padding: 9px 11px;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius-sm);
+        background: var(--surface);
+      }
+      .pg-choice:hover {
+        border-color: var(--line-strong);
+        background: var(--surface-3);
+      }
+      /* The whole card is the hit area, and the accessible NAME is still just
+         "edit": the label carries one word and stretches an empty box over the card
+         (the stretched-link pattern). A label wrapping the clause and the pills
+         would have a screen reader announce the whole paragraph as the radio's
+         name.
+
+         The radio itself is lifted back OUT of that box. Without this the stretched
+         label covers the control, and anything clicking the input at its own centre
+         — Playwright's `check()`, and a person aiming at the dot — hits the label
+         instead. It still works, because a label forwards the click, but only by
+         accident of the label being the right one; on the region rows there is no
+         such overlay and the two would behave differently. */
+      .pg-choice-name::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: var(--radius-sm);
+      }
+      .pg-choice > .pg-check {
+        position: relative;
+        z-index: 1;
+      }
+      .pg-choice:has(.pg-check:checked) {
+        border-color: var(--accent-line);
+        background: var(--accent-tint);
+      }
+      .pg-choice-name {
+        font-size: 0.92rem;
+        font-weight: 600;
+        line-height: 1.25;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .pg-choice-what {
+        grid-column: 2;
+        font-size: 0.8rem;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+      .pg-choice-meta {
+        grid-column: 2;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+      }
+      .pg-pill {
+        font-size: 0.7rem;
+        line-height: 1.5;
+        padding: 1px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--line-2);
+        background: var(--surface-2);
+        color: var(--muted-2);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .pg-pill--mode {
+        border-color: var(--accent-line);
+        background: var(--accent-tint);
+        color: var(--accent-2);
+        font-family: var(--font-mono);
+        font-size: 0.66rem;
+      }
+      .pg-role-notes {
+        margin-top: 10px;
+      }
+      /* No `display` here on purpose: four of the five notes carry `hidden`, and a
+         class that set `display` would beat the user-agent `[hidden]` rule — the
+         exact bug a screenshot caught on the first version of this page, where a
+         flex rule kept a hidden notice on screen and gave it half the stage. */
+      .pg-role-note {
+        margin: 0;
+        padding: 9px 11px;
+        border-left: 2px solid var(--accent-line);
+        border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+        background: var(--surface-2);
+        font-size: 0.8rem;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      /* ---- Capabilities and regions: grouped one-line toggles ---------------- */
+      .pg-fold {
+        border-top: 1px solid var(--line);
+      }
+      .pg-fold:first-child {
+        border-top: 0;
+      }
+      .pg-fold-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 2px;
+        cursor: pointer;
+        list-style: none;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted-2);
+      }
+      .pg-fold-head::-webkit-details-marker {
+        display: none;
+      }
+      /* The disclosure triangle, drawn so it can be a token colour and so it turns
+         with the state. `::after` on the summary rather than a character in the
+         markup: a glyph would be a string the localisation sweep has to count. */
+      .pg-fold-head::after {
+        content: "";
+        width: 5px;
+        height: 5px;
+        margin-left: auto;
+        border-right: 1.5px solid var(--muted-2);
+        border-bottom: 1.5px solid var(--muted-2);
+        transform: rotate(45deg);
+        transform-origin: center;
+      }
+      .pg-fold[open] > .pg-fold-head::after {
+        transform: rotate(-135deg);
+      }
+      .pg-fold-count {
+        font-weight: 500;
+        font-size: 0.7rem;
+        padding: 0 6px;
+        border-radius: 999px;
+        border: 1px solid var(--line-2);
+        background: var(--surface-2);
+        color: var(--muted-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .pg-toggles {
+        list-style: none;
+        margin: 0 0 8px;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .pg-toggle {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 1px 9px;
+        padding: 5px 6px;
+        border-radius: var(--radius-sm);
+        align-items: center;
+      }
+      .pg-toggle:hover {
+        background: var(--surface-3);
+      }
+      .pg-toggle-name {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      /* A capability the role never granted: struck through, disabled, and it says
+         why on hover and to a screen reader. Kept exactly as it was — it is the one
+         thing on the panel that teaches the rule that a list only ever narrows. */
+      .pg-check:disabled + .pg-toggle-name {
+        color: var(--muted-2);
+        text-decoration: line-through;
+        cursor: not-allowed;
+      }
+      .pg-toggle-what {
+        grid-column: 2;
+        font-size: 0.76rem;
+        line-height: 1.4;
+        color: var(--muted);
+      }
+
+      /* ---- The brand fields -------------------------------------------------- */
+      .pg-field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin: 0 0 11px;
+        font-size: 0.8rem;
+        color: var(--muted-2);
+      }
+      .pg-field:last-of-type {
+        margin-bottom: 12px;
+      }
+      .pg-field input,
+      .pg-field select {
+        font: inherit;
+        font-size: 0.88rem;
+        padding: 7px 9px;
+        color: var(--ink);
+        background: var(--surface);
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius-sm);
+        min-width: 0;
+      }
+      .pg-field input[type="color"] {
+        padding: 2px;
+        height: 34px;
+        cursor: pointer;
+      }
+      .pg-colour-row {
+        display: grid;
+        grid-template-columns: 46px minmax(0, 1fr);
+        gap: 8px;
+        align-items: center;
+      }
+
+      /* ---- Buttons ----------------------------------------------------------- */
+      .pg-btn {
+        font: inherit;
+        font-size: 0.8rem;
+        font-weight: 500;
+        padding: 6px 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--accent-ink);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .pg-btn[data-variant="quiet"] {
+        background: var(--surface);
+        border-color: var(--line-strong);
+        color: var(--ink);
+      }
+      .pg-btn[data-variant="quiet"]:hover {
+        background: var(--surface-2);
+        border-color: var(--muted-3);
+      }
+      .pg-btn:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      .pg-btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .pg-refusal {
+        margin: 10px 0 0;
+        padding: 10px 12px;
+        border: 1px solid var(--line-strong);
+        border-left: 3px solid var(--accent);
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        line-height: 1.55;
+        color: var(--ink);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      /* ---- The live pane ----------------------------------------------------- */
+      .pg-live {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .pg-live-head {
+        flex: none;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .pg-live-head h2 {
+        margin: 0;
+        font-size: 0.95rem;
+        font-weight: 600;
+      }
+      /* The readout. It used to be a label/value table with the raw sandbox token
+         string in it, sitting above an empty stage — debug output as the primary
+         UI. What a reader needs at a glance is three facts and a strikethrough;
+         the token string is still here, one disclosure away, because it IS what
+         the frame gets and a host eventually wants to read it. */
+      .pg-resolved {
+        flex: none;
+        padding: 9px 14px 10px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .pg-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .pg-pills b {
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .pg-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .pg-chips li {
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        padding: 1px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--line-2);
+        color: var(--muted-2);
+        background: var(--surface-2);
+      }
+      .pg-chips li[data-state="granted"] {
+        border-color: var(--accent-line);
+        background: var(--accent-tint);
+        color: var(--accent-2);
+      }
+      .pg-chips li[data-state="withheld"] {
+        text-decoration: line-through;
+        /* On --surface-2, where --muted-3 measures 4.40:1. HF-189. */
+        color: var(--faint-on-paper);
+      }
+      .pg-fold--flat {
+        border-top: 0;
+      }
+      .pg-fold--flat > .pg-fold-head {
+        padding: 2px;
+        font-weight: 500;
+        font-size: 0.74rem;
+      }
+      .pg-fold--flat .pg-fold-head::after {
+        margin-left: 6px;
+      }
+      .pg-facts {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 4px 12px;
+        margin: 4px 0 2px;
+        font-size: 0.74rem;
+      }
+      .pg-facts dt {
+        color: var(--muted-2);
+      }
+      .pg-facts dd {
+        margin: 0;
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        overflow-wrap: anywhere;
+      }
+      .pg-stage {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        background: var(--paper);
+        display: flex;
+        border-radius: 0 0 var(--radius) var(--radius);
+        overflow: hidden;
+      }
+      .pg-stage > * {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      /* `.pg-booting` sets `display: flex`, which beats the user-agent sheet's
+         `[hidden] { display: none }` — so hiding it left the notice on screen and
+         the flex row gave it half the stage, squeezing the booted editor into the
+         other half. Seen in a screenshot, not in a test: nothing asserts the width
+         of an iframe. */
+      .pg-stage > [hidden] {
+        display: none;
+      }
+      .pg-stage iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      .pg-booting {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        margin: 0;
+        text-align: center;
+        background: var(--paper);
+        /* On --paper, where --muted-3 measures 4.47:1. HF-189. */
+        color: var(--faint-on-paper);
+        font-size: 0.82rem;
+        line-height: 1.55;
+      }
+      .pg-booting span {
+        max-width: 46ch;
+      }
+
+      /* ---- Below the fold ---------------------------------------------------- */
+      .pg-out {
+        margin-top: 36px;
+      }
+      .pg-out .code-panel {
+        margin-top: 12px;
+      }
+      .pg-note {
+        max-width: 78ch;
+        color: var(--muted);
+        font-size: 0.92rem;
+        line-height: 1.65;
+      }
+      .pg-rules {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: minmax(0, 1fr);
+        margin-top: 14px;
+      }
+      @media (min-width: 900px) {
+        .pg-rules {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .pg-rule {
+        margin: 0;
+        padding: 14px 16px;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius);
+        background: var(--surface);
+        font-size: 0.88rem;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      .pg-rule b {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      @media (max-width: 640px) {
+        .pg {
+          padding: 22px 16px 56px;
+        }
+        .pg-stage {
+          min-height: 220px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- @include site-header active=playground -->
+
+    <main class="pg">
+      <header class="pg-head">
+        <div>
+          <p class="doc-eyebrow" data-i18n="site.playground.sdkEmbedding">SDK · Embedding</p>
+          <h1 data-i18n="site.playground.configureEmbedWatchChange">Configure an embed, and watch it change</h1>
+          <p class="pg-lede" data-i18n="site.playground.editorBesideTheseControls">
+            The editor beside these controls is running right now, configured by
+            them. Change a role, withhold a capability, take a chrome region away
+            or give it a brand colour, and it becomes the thing you configured —
+            then copy the configuration that reproduces exactly what is on screen.
+          </p>
+        </div>
+        <ul class="pg-stats">
+          <li><b data-claim="role-count">5</b> roles</li>
+          <li><b data-claim="capability-count">9</b> capabilities</li>
+          <li><b data-claim="region-count">25</b> chrome regions</li>
+          <li><b data-claim="overridable-token-count">18</b> brand tokens</li>
+        </ul>
+      </header>
+
+      <div class="pg-split">
+        <form class="pg-card pg-controls" data-controls aria-label="Embed configuration" data-i18n-label="site.playground.embedConfiguration">
+          <fieldset class="pg-group">
+            <legend data-i18n="site.playground.role">Role</legend>
+            <p class="pg-hint" data-i18n="site.playground.nameSubsetCapabilitySet">
+              A name for a subset of the capability set, never the unit of
+              enforcement. Switching one rewrites everything below it.
+            </p>
+            <!-- @generated playground-role-controls -->
+            <ul class="pg-choices">
+              <li class="pg-choice">
+                <input type="radio" class="pg-check" name="role" id="pg-role-preview" value="preview" data-role />
+                <label class="pg-choice-name" for="pg-role-preview">preview</label>
+                <span class="pg-choice-what" data-i18n="site.role.preview.is">A picture of the document — a thumbnail, an attachment preview, a print preview.</span>
+                <span class="pg-choice-meta">
+                  <span class="pg-pill"><b class="pg-pill-n">0/9</b> <span data-i18n="site.pill.capabilities">capabilities</span></span>
+                  <span class="pg-pill"><b class="pg-pill-n">0/25</b> <span data-i18n="site.pill.regions">regions</span></span>
+                  <span class="pg-pill pg-pill--mode">viewing</span>
+                </span>
+              </li>
+              <li class="pg-choice">
+                <input type="radio" class="pg-check" name="role" id="pg-role-readonly" value="readonly" data-role />
+                <label class="pg-choice-name" for="pg-role-readonly">readonly</label>
+                <span class="pg-choice-what" data-i18n="site.role.readonly.is">A published document, to read.</span>
+                <span class="pg-choice-meta">
+                  <span class="pg-pill"><b class="pg-pill-n">1/9</b> <span data-i18n="site.pill.capabilities">capabilities</span></span>
+                  <span class="pg-pill"><b class="pg-pill-n">10/25</b> <span data-i18n="site.pill.regions">regions</span></span>
+                  <span class="pg-pill pg-pill--mode">viewing</span>
+                </span>
+              </li>
+              <li class="pg-choice">
+                <input type="radio" class="pg-check" name="role" id="pg-role-commentor" value="commentor" data-role />
+                <label class="pg-choice-name" for="pg-role-commentor">commentor</label>
+                <span class="pg-choice-what" data-i18n="site.role.commentor.is">Google Docs' Commenter, Word's reviewer.</span>
+                <span class="pg-choice-meta">
+                  <span class="pg-pill"><b class="pg-pill-n">3/9</b> <span data-i18n="site.pill.capabilities">capabilities</span></span>
+                  <span class="pg-pill"><b class="pg-pill-n">24/25</b> <span data-i18n="site.pill.regions">regions</span></span>
+                  <span class="pg-pill pg-pill--mode">suggesting</span>
+                </span>
+              </li>
+              <li class="pg-choice">
+                <input type="radio" class="pg-check" name="role" id="pg-role-edit" value="edit" data-role checked />
+                <label class="pg-choice-name" for="pg-role-edit">edit</label>
+                <span class="pg-choice-what" data-i18n="site.role.edit.is">The reason a host embeds an editor.</span>
+                <span class="pg-choice-meta">
+                  <span class="pg-pill"><b class="pg-pill-n">6/9</b> <span data-i18n="site.pill.capabilities">capabilities</span></span>
+                  <span class="pg-pill"><b class="pg-pill-n">24/25</b> <span data-i18n="site.pill.regions">regions</span></span>
+                  <span class="pg-pill pg-pill--mode">editing</span>
+                </span>
+              </li>
+              <li class="pg-choice">
+                <input type="radio" class="pg-check" name="role" id="pg-role-owner" value="owner" data-role />
+                <label class="pg-choice-name" for="pg-role-owner">owner</label>
+                <span class="pg-choice-what" data-i18n="site.role.owner.is">The page is ours, or the host has said it may as well be.</span>
+                <span class="pg-choice-meta">
+                  <span class="pg-pill"><b class="pg-pill-n">9/9</b> <span data-i18n="site.pill.capabilities">capabilities</span></span>
+                  <span class="pg-pill"><b class="pg-pill-n">25/25</b> <span data-i18n="site.pill.regions">regions</span></span>
+                  <span class="pg-pill pg-pill--mode">editing</span>
+                </span>
+              </li>
+            </ul>
+            <div class="pg-role-notes" data-role-notes>
+              <p class="pg-role-note" data-role-note="preview" hidden><span data-i18n="site.role.preview.why">The runtime as a layout and rendering engine, and nearly replaceable by a static image.</span> <span class="pg-role-fact"><span data-i18n="site.role.grantsLabel">Grants</span> <span data-i18n="site.role.grantsNothing">Nothing at all.</span></span> <span class="pg-role-fact"><span data-i18n="site.role.chromeLabel">Chrome regions offered</span> <b class="pg-pill-n">0/25</b></span></p>
+              <p class="pg-role-note" data-role-note="readonly" hidden><span data-i18n="site.role.readonly.why">Not preview-minus-print: a reader navigates, searches and gets to page 40, so this one keeps reading chrome.</span> <span class="pg-role-fact"><span data-i18n="site.role.grantsLabel">Grants</span> <code>print</code></span> <span class="pg-role-fact"><span data-i18n="site.role.chromeLabel">Chrome regions offered</span> <b class="pg-pill-n">10/25</b></span></p>
+              <p class="pg-role-note" data-role-note="commentor" hidden><span data-i18n="site.role.commentor.why">Annotates and suggests; every body change is a tracked revision somebody else accepts.</span> <span class="pg-role-fact"><span data-i18n="site.role.grantsLabel">Grants</span> <code>print</code> <code>download</code> <code>comment</code></span> <span class="pg-role-fact"><span data-i18n="site.role.chromeLabel">Chrome regions offered</span> <b class="pg-pill-n">24/25</b></span></p>
+              <p class="pg-role-note" data-role-note="edit"><span data-i18n="site.role.edit.why">Changes the document and keeps it; may not reach for a different one, and advertises nothing of ours.</span> <span class="pg-role-fact"><span data-i18n="site.role.grantsLabel">Grants</span> <code>save</code> <code>download</code> <code>print</code> <code>edit</code> <code>comment</code> <code>autosave</code></span> <span class="pg-role-fact"><span data-i18n="site.role.chromeLabel">Chrome regions offered</span> <b class="pg-pill-n">24/25</b></span></p>
+              <p class="pg-role-note" data-role-note="owner" hidden><span class="pg-role-fact"><span data-i18n="site.role.grantsLabel">Grants</span> <code>open</code> <code>new</code> <code>save</code> <code>download</code> <code>print</code> <code>edit</code> <code>comment</code> <code>branding</code> <code>autosave</code></span> <span class="pg-role-fact"><span data-i18n="site.role.chromeLabel">Chrome regions offered</span> <b class="pg-pill-n">25/25</b></span></p>
+            </div>
+            <!-- @end playground-role-controls -->
+          </fieldset>
+
+          <fieldset
+            class="pg-group"
+            data-narrow-reason="This role does not grant it. A capability list can only narrow a role, never widen one, so there is exactly one direction to audit."
+          >
+            <legend data-i18n="site.playground.capabilities">Capabilities</legend>
+            <p class="pg-hint" data-i18n="site.playground.withheldOneTimeList">
+              Withheld one at a time. A list can only <em>narrow</em> a role, so a
+              capability the role never granted is struck through and disabled.
+            </p>
+            <!-- @generated playground-capability-controls -->
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.inAndOut">Getting documents in and out</span><span class="pg-fold-count">5</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-open" value="open" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-open">open</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.open">Replace the loaded document from inside the editor.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-new" value="new" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-new">new</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.new">Start a blank document.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-save" value="save" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-save">save</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.save">Write the document back out.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-download" value="download" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-download">download</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.download">Export to a file the visitor keeps.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-print" value="print" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-print">print</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.print">Open the browser's print dialog.</span>
+              </li>
+              </ul>
+            </details>
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.changing">Changing the document</span><span class="pg-fold-count">2</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-edit" value="edit" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-edit">edit</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.edit">Change the document at all.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-comment" value="comment" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-comment">comment</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.comment">Annotate, and change the document as tracked suggestions.</span>
+              </li>
+              </ul>
+            </details>
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.insideTheFrame">Inside the frame</span><span class="pg-fold-count">2</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-branding" value="branding" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-branding">branding</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.branding">Show OpenDoc's own name and mark inside the frame.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-cap-autosave" value="autosave" data-capability />
+                <label class="pg-toggle-name" for="pg-cap-autosave">autosave</label>
+                <span class="pg-toggle-what" data-i18n="site.capability.autosave">Keep drafts of the visitor's typing on this origin.</span>
+              </li>
+              </ul>
+            </details>
+            <!-- @end playground-capability-controls -->
+          </fieldset>
+
+          <fieldset
+            class="pg-group"
+            data-narrow-reason="This role is not offered that region, so there is nothing to take away. A chrome list narrows too: a preview with a ribbon is not a presentation anybody asked for."
+          >
+            <legend data-i18n="site.playground.chromeRegions">Chrome regions</legend>
+            <p class="pg-hint" data-i18n="site.playground.wholePresentationsHostCan">
+              Whole presentations a host can decline,
+              <span data-claim="band-count">8</span> of them ribbon bands.
+              Dropping <code>ribbon</code> drops every band with it.
+            </p>
+            <!-- @generated playground-region-controls -->
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.topBar">Top bar</span><span class="pg-fold-count">6</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-brand" value="brand" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-brand">brand</label>
+                <span class="pg-toggle-what" data-i18n="site.region.brand">Our name and mark in the top bar.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-title" value="title" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-title">title</label>
+                <span class="pg-toggle-what" data-i18n="site.region.title">The document name, and renaming it.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-state" value="state" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-state">state</label>
+                <span class="pg-toggle-what" data-i18n="site.region.state">The document-state chips and Document properties in the top bar.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-review" value="review" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-review">review</label>
+                <span class="pg-toggle-what" data-i18n="site.region.review">The Editing / Suggesting / Read-only switcher in the top bar.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-menu" value="menu" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-menu">menu</label>
+                <span class="pg-toggle-what" data-i18n="site.region.menu">The application menu bar — one of the two navigation axes.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-ribbon" value="ribbon" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-ribbon">ribbon</label>
+                <span class="pg-toggle-what" data-i18n="site.region.ribbon">The whole tabbed ribbon, strip and bands together.</span>
+              </li>
+              </ul>
+            </details>
+            <details class="pg-fold">
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.ribbonBands">Ribbon bands</span><span class="pg-fold-count">8</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-file" value="band.file" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-file">band.file</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-file">The File page: open, save, export, print, properties, settings.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-home" value="band.home" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-home">band.home</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-home">Character and paragraph formatting, styles, clipboard, undo.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-insert" value="band.insert" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-insert">band.insert</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-insert">Tables, pictures, shapes, links, comments, headers, symbols.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-layout" value="band.layout" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-layout">band.layout</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-layout">Page setup, margins, columns, spacing, watermark, arrange.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-references" value="band.references" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-references">band.references</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-references">Captions, cross-references, contents, footnotes, fields.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-review" value="band.review" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-review">band.review</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-review">Tracked changes, comments, proofing, the review mode control.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-view" value="band.view" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-view">band.view</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-view">Outline, zoom, page setup, showing changes.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-band-table" value="band.table" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-band-table">band.table</label>
+                <span class="pg-toggle-what" data-i18n="site.region.band-table">The contextual table band, present when the caret is in a table.</span>
+              </li>
+              </ul>
+            </details>
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.besideTheDocument">Beside the document</span><span class="pg-fold-count">6</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-rail" value="rail" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-rail">rail</label>
+                <span class="pg-toggle-what" data-i18n="site.region.rail">The left navigation rail: outline and page thumbnails.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-ruler" value="ruler" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-ruler">ruler</label>
+                <span class="pg-toggle-what" data-i18n="site.region.ruler">The ruler strip above the page: indents and tab stops.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-caret" value="caret" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-caret">caret</label>
+                <span class="pg-toggle-what" data-i18n="site.region.caret">The text caret and the selection highlight on the page.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-context" value="context" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-context">context</label>
+                <span class="pg-toggle-what" data-i18n="site.region.context">The right-click menu on the document.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-objects" value="objects" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-objects">objects</label>
+                <span class="pg-toggle-what" data-i18n="site.region.objects">Object selection: the outline, its handles and the object bar.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-history" value="history" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-history">history</label>
+                <span class="pg-toggle-what" data-i18n="site.region.history">The version-history timeline, its ribbon entry and its preview bar.</span>
+              </li>
+              </ul>
+            </details>
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.statusBar">Status bar</span><span class="pg-fold-count">2</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-status" value="status" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-status">status</label>
+                <span class="pg-toggle-what" data-i18n="site.region.status">The status bar: counts, page number, language, mode.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-zoom" value="zoom" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-zoom">zoom</label>
+                <span class="pg-toggle-what" data-i18n="site.region.zoom">The zoom cluster in the status bar.</span>
+              </li>
+              </ul>
+            </details>
+            <details class="pg-fold" open>
+              <summary class="pg-fold-head"><span class="pg-fold-title" data-i18n="site.group.overlays">Overlays</span><span class="pg-fold-count">3</span></summary>
+              <ul class="pg-toggles">
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-find" value="find" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-find">find</label>
+                <span class="pg-toggle-what" data-i18n="site.region.find">The find and replace card.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-selection" value="selection" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-selection">selection</label>
+                <span class="pg-toggle-what" data-i18n="site.region.selection">The floating toolbar above a selection.</span>
+              </li>
+              <li class="pg-toggle">
+                <input type="checkbox" class="pg-check" id="pg-chrome-settings" value="settings" data-region />
+                <label class="pg-toggle-name" for="pg-chrome-settings">settings</label>
+                <span class="pg-toggle-what" data-i18n="site.region.settings">The settings dialog and the gear that opens it.</span>
+              </li>
+              </ul>
+            </details>
+            <!-- @end playground-region-controls -->
+          </fieldset>
+
+          <fieldset class="pg-group">
+            <legend data-i18n="site.playground.brand">Brand</legend>
+            <p class="pg-hint" data-i18n="site.playground.paletteTokensPublicContract">
+              The palette tokens are a public contract; geometry and the paper
+              layer are refused. These apply to the running editor with no reload.
+            </p>
+            <!-- @generated playground-brand-controls -->
+            <p class="pg-field">
+              <label for="pg-brand-name" data-i18n="site.brand.productName">Product name</label>
+              <input type="text" id="pg-brand-name" data-brand-name placeholder="OpenDoc" autocomplete="off" spellcheck="false" />
+            </p>
+            <p class="pg-field">
+              <label for="pg-brand-accent-hex" data-i18n="site.brand.accent">Accent colour</label>
+              <span class="pg-colour-row">
+                <input type="color" id="pg-brand-accent" value="#3355c4" data-brand-accent data-i18n-label="site.brand.accentSwatch" aria-label="Accent colour, as a swatch" />
+                <input type="text" id="pg-brand-accent-hex" value="#3355c4" data-brand-accent-hex autocomplete="off" spellcheck="false" data-i18n-label="site.brand.accentHex" aria-label="Accent colour, as hex" />
+              </span>
+            </p>
+            <p class="pg-field">
+              <label for="pg-brand-tab-title" data-i18n="site.brand.tabTitle">The host browser tab says</label>
+              <select id="pg-brand-tab-title" data-brand-tab-title>
+                <option value="document+product">document+product</option>
+                <option value="document">document</option>
+              </select>
+            </p>
+            <!-- @end playground-brand-controls -->
+            <div class="pg-btn-row">
+              <button type="button" class="pg-btn" data-variant="quiet" data-try-failing data-i18n="site.playground.tryAccentFailsAa">
+                Try an accent that fails AA
+                (<code data-claim="failing-accent">#f5a524</code>)
+              </button>
+            </div>
+            <p class="pg-refusal" data-refusal hidden></p>
+          </fieldset>
+        </form>
+
+        <section class="pg-card pg-live" aria-labelledby="pgLiveHeading">
+          <div class="pg-live-head">
+            <h2 id="pgLiveHeading" data-i18n="site.playground.liveEditor">The live editor</h2>
+            <div class="pg-btn-row">
+              <button type="button" class="pg-btn" data-variant="quiet" data-reset data-i18n="site.playground.reset">
+                Reset
+              </button>
+              <button type="button" class="pg-btn" data-variant="quiet" data-remount data-i18n="site.playground.restart">
+                Restart
+              </button>
+            </div>
+          </div>
+          <div class="pg-resolved">
+            <ul class="pg-pills">
+              <li class="pg-pill pg-pill--mode" data-editing-mode>—</li>
+              <li class="pg-pill">
+                <b data-granted-count>—</b> of
+                <span data-claim="capability-count">9</span> capabilities
+              </li>
+              <li class="pg-pill">
+                <b data-region-count>—</b> of
+                <span data-claim="region-count">25</span> regions shown
+              </li>
+            </ul>
+            <ul
+              class="pg-chips"
+              data-caps
+              data-granted-label="granted"
+              data-withheld-label="withheld"
+            ></ul>
+            <details class="pg-fold pg-fold--flat">
+              <summary class="pg-fold-head">
+                <span class="pg-fold-title" data-i18n="site.playground.whatFrameGiven">What the frame is given</span>
+              </summary>
+              <dl class="pg-facts">
+                <dt data-i18n="site.playground.chromeWithheld">Chrome withheld</dt>
+                <dd data-withheld-regions data-none-label="nothing — every region is shown">
+                  —
+                </dd>
+                <dt data-i18n="site.playground.frameSandbox">Frame sandbox</dt>
+                <dd data-sandbox>—</dd>
+              </dl>
+            </details>
+          </div>
+          <div
+            class="pg-stage"
+            data-stage
+            data-frame-title="OpenDoc editor, embedded with the configuration on this page"
+          >
+            <p class="pg-booting" data-booting>
+              <span
+                 data-i18n="site.playground.editorHoldsWebassemblyInstance">The editor holds a WebAssembly instance of roughly 100&nbsp;MB and
+                is booting now. The readout above is already live: it is resolved
+                from the same authority the editor resolves.</span
+              >
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <section class="pg-out">
+        <h2 class="doc-h2" data-i18n="site.playground.configurationProduces">The configuration this produces</h2>
+        <p class="pg-note" data-i18n="site.playground.bothPanelsRewrittenEvery">
+          Both panels are rewritten on every change, and between them they are the
+          whole of what a host writes. The element takes
+          <span data-claim="attribute-count">14</span> attributes, and everything
+          configured above has one: <code>mode</code> names the role,
+          <code>can</code> withholds capabilities and <code>chrome</code> withholds
+          regions. Both lists only ever <em>narrow</em> — nothing here can hand a
+          role something it was not given, which is the property the whole model
+          rests on. The element writes them into the frame's URL before its first
+          navigation, so the same decisions are also expressible as the parameters
+          <code data-claim="url-parameters">autosave mode can chrome prefs granted participant room ai aiTools remoteImages aiProvider plugins</code> for a
+          host with no package at all.
+        </p>
+        <div class="code-panel">
+          <div class="code-panel-head">
+            <span data-i18n="site.playground.embedPasteIntoYour">The embed — paste this into your page</span>
+            <button
+              type="button"
+              class="pg-btn"
+              data-variant="quiet"
+              data-copy="element"
+              data-idle-label="Copy"
+              data-done-label="Copied"
+             data-i18n="site.playground.copy">
+              Copy
+            </button>
+          </div>
+          <pre><code data-snippet="element"></code></pre>
+        </div>
+        <div class="code-panel">
+          <div class="code-panel-head">
+            <span data-i18n="site.playground.webappBrandJsonThen">webapp/brand.json — then run <code data-i18n="site.playground.nodeWebappToolsBuild">node webapp/tools/build-brand.mjs</code></span>
+            <button
+              type="button"
+              class="pg-btn"
+              data-variant="quiet"
+              data-copy="brand"
+              data-idle-label="Copy"
+              data-done-label="Copied"
+             data-i18n="site.playground.copy">
+              Copy
+            </button>
+          </div>
+          <pre><code data-snippet="brand"></code></pre>
+        </div>
+        <p class="pg-note" data-i18n="site.playground.colourFailsWcagAa">
+          A colour that fails WCAG AA is <em>refused</em> by that command, naming
+          the pair, the measured ratio, the floor and the nearest value on the same
+          hue that would pass — not corrected, because a product shipped in an
+          accent nobody approved is a lie a host discovers from a screenshot, and
+          not warned about, because a warning in a build log is ONLYOFFICE's
+          nag-modal in a different font. The floors are WCAG's own split:
+          <span data-claim="text-contrast-floor">4.5</span>:1 for text,
+          <span data-claim="ui-contrast-floor">3</span>:1 for edges and icons. The
+          refusal beside the Brand controls is produced by the same code that
+          command runs, in this page, so it cannot describe a message the generator
+          no longer emits.
+        </p>
+      </section>
+
+      <section class="pg-out">
+        <h2 class="doc-h2" data-i18n="site.playground.rulesTheseControlsFollow">The rules these controls follow</h2>
+        <div class="pg-rules">
+          <p class="pg-rule">
+            <b data-i18n="site.playground.nothingHereGated">Nothing here is gated.</b> ONLYOFFICE puts host customization behind
+            a licence check in code — <code data-i18n="site.playground.layoutmanagerApplycustomization">LayoutManager._applyCustomization</code>
+            returns early when <code data-i18n="site.playground.licensed">!_licensed</code> — so an integrator ships
+            their chrome and then discovers the modal. This is Apache-2.0, the
+            permissive licence is the whole point of the project, and gating the
+            one thing that makes it worth embedding would surrender it.
+          </p>
+          <p class="pg-rule">
+            <b data-i18n="site.playground.capabilityListNarrowsNever">A capability list narrows; it never widens.</b> All
+            <span data-claim="capability-count">9</span> are withheld
+            independently — &ldquo;comments only, everything else off&rdquo; is a
+            configuration, not a rung on a ladder — but a list can only take away
+            from what the role granted, so there is exactly one direction to audit.
+          </p>
+          <p class="pg-rule">
+            <b data-i18n="site.playground.regionNotCapability">A region is not a capability.</b> Withholding a region is a decision
+            about your page; withholding a capability is a permission. That is why
+            <code>preview</code> and <code>readonly</code> are different
+            presentations rather than one with print turned off, and why the region
+            list narrows the same way the capability list does.
+          </p>
+          <p class="pg-rule">
+            <b data-i18n="site.playground.paletteStylesheet">A palette is a stylesheet.</b> The brand fields apply to the running
+            editor with no reload, because a white-labelled build is one swapped
+            stylesheet. Everything else here is resolved before the frame's first
+            navigation, so it remounts instead.
+          </p>
+        </div>
+      </section>
+
+      <section class="pg-out">
+        <h2 class="doc-h2" data-i18n="site.playground.whatPageDoesNot">What this page does not do yet</h2>
+        <ul class="doc-list pg-note">
+          <li>
+            <b data-i18n="site.playground.roleCapabilityRegionChanges">Role, capability and region changes remount the frame.</b> They are
+            resolved before the first paint on purpose, so there is no way to apply
+            one to a running editor without reloading it — and a channel that could
+            would be a window in which the editor was something else. The brand
+            controls do apply live, because a palette is a stylesheet.
+          </li>
+          <li>
+            <b data-i18n="site.playground.brandPreviewPageApplying">The brand preview is this page applying the generated stylesheet to
+            the frame.</b> A real white-labelled deployment commits what
+            <code>build-brand.mjs</code> writes and serves it; nothing here can
+            write a file. The CSS in the panel above is the generator's own output,
+            byte for byte.
+          </li>
+          <li>
+            <b data-i18n="site.playground.twoStripsSurviveContainer">Two strips survive a container that was offered no region</b>, and
+            this page is how they were found. In <code>preview</code> the top bar
+            still carries the document-state chip, the import-findings count and
+            the Properties button, and the Viewing banner still offers
+            &ldquo;Switch to editing&rdquo; — which a <code>preview</code>
+            container can never do. Neither belongs to any of the
+            <span data-claim="region-count">25</span> regions, so neither can be
+            withheld; deciding where they belong is a change to the region set
+            rather than to this page, and it is filed rather than quietly patched.
+          </li>
+          <li>
+            <b data-i18n="site.playground.oneDocumentNoHost">One document, and no host commands.</b> The frame opens the shipped
+            sample. For driving the editor over both transports — in-process and
+            <code data-i18n="site.playground.postmessage">postMessage</code> — with every command the registry offers, the
+            two-panel host demo is <a href="./embed.html">embed.html</a>.
+          </li>
+        </ul>
+        <p class="pg-note" data-i18n="site.playground.referenceAll">
+          The reference for all of it is
+          <a href="./embedding.html" data-i18n="site.playground.embedEditor">Embed the editor</a>: the capability table, the
+          region table, the host contract, the refusal codes, and the tests that
+          hold each claim up.
+        </p>
+      </section>
+    </main>
+
+    <!-- @include site-footer -->
+    <script type="module" src="./src/playground.js"></script>
+  </body>
+</html>

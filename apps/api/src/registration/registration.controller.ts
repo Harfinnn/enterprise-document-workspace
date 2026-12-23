@@ -57,7 +57,7 @@ export class RegistrationController {
 
   @Get('admin')
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   @RequirePermissions('user.read')
   async findAll(@Query() query: RegistrationQueryDto) {
     return this.registrationService.findAll(query);
@@ -69,7 +69,7 @@ export class RegistrationController {
 
   @Get('admin/:id')
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   @RequirePermissions('user.read')
   async findOne(@Param('id') id: string) {
     return this.registrationService.findOne(id);
@@ -81,7 +81,7 @@ export class RegistrationController {
 
   @Post('admin/:id/approve')
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   @RequirePermissions('user.create')
   @HttpCode(HttpStatus.OK)
   async approve(
@@ -110,7 +110,7 @@ export class RegistrationController {
 
   @Post('admin/:id/reject')
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   @RequirePermissions('user.update')
   @HttpCode(HttpStatus.OK)
   async reject(

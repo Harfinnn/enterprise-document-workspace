@@ -30,7 +30,7 @@ import { CreateUserDto } from './dto/create-user.dto.js';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-@RequireRoles('IT_SUPERADMIN')
+@RequireRoles('SUPERADMIN')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
@@ -86,7 +86,7 @@ export class UsersController {
   }
 
   @Get('document-upload-departments')
-  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequireRoles('SUPERADMIN', 'DOCUMENT_CONTROL')
   @RequirePermissions('document.upload')
   async findDocumentUploadDepartments() {
     return this.usersService.findDocumentUploadDepartments();

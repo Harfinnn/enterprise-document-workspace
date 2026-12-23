@@ -37,7 +37,7 @@ interface AuthenticatedRequest extends Request {
 
 @Controller('departments')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-@RequireRoles('IT_SUPERADMIN')
+@RequireRoles('SUPERADMIN')
 export class DepartmentsController {
   constructor(private readonly departmentsService: DepartmentsService) {}
 
@@ -66,7 +66,7 @@ export class DepartmentsController {
   }
 
   @Get('workflow-options')
-  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequireRoles('SUPERADMIN', 'DOCUMENT_CONTROL')
   @RequirePermissions('approval.workflow.manage')
   getWorkflowOptions() {
     return this.departmentsService.getWorkflowOptions();

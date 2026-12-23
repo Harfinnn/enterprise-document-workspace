@@ -1,0 +1,566 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Cancel superseded runs on BRANCHES, never on `main`.
+  #
+  # Cancelling everywhere saved CI minutes and cost the one thing CI is for:
+  # at the merge cadence this repo runs at, every push to `main` killed the
+  # previous run before it finished, and `main` went seven consecutive merges
+  # without a single completed verdict. The visible damage was not the missing
+  # data — it was that `cancelled` reads as "not a failure" at a glance, so a
+  # red `browser-smoke` sat on `main` unnoticed while three separate people
+  # and agents each independently re-derived whether it was theirs. Nobody
+  # could tell a new failure from a standing one because there was no green
+  # commit to compare against.
+  #
+  # A pull request still cancels its own superseded runs: there the newest
+  # push is the only one whose answer anyone wants.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  format:
+    name: format
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+          components: clippy
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      # The oracle geometry gate (docs/94 H2) runs FIRST and by name, on every
+      # pull request. It is part of the workspace sweep below too, but a gate
+      # that only exists as one line of a 3,000-line log is a gate nobody can
+      # point at: FID-P-01 was open because the harness was merged, described as
+      # protecting rendering fidelity, and never executed — no reference had ever
+      # been blessed. `the_oracle_gate_is_armed` asserts this step still exists,
+      # so deleting it fails the build rather than quietly disarming the gate.
+      # No LibreOffice and no network here: the references under fixtures/oracle/
+      # are committed, and regenerating them is the separate, reviewed
+      # `.github/workflows/oracle-geometry.yml` job.
+      - name: Oracle geometry gate (docs/94 H2, FID-P-01)
+        run: cargo test -p casual-doc-render --test oracle_geometry --all-features --locked
+      # The per-fixture deltas, on the run's summary page. The report is the
+      # committed fixtures/oracle/REPORT.md, which the step above has just
+      # refused if it is stale, so what is published is what was gated.
+      - name: Publish the oracle delta report
+        if: always()
+        shell: bash
+        run: cat fixtures/oracle/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Run workspace tests
+        shell: bash
+        run: |
+          test_status=0
+          cargo test --workspace --all-features --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/opendoc-rust-tests.log" || test_status=$?
+          if [ "$test_status" -ne 0 ]; then
+            # Keep failed case names visible through the checks API when the
+            # separate Actions log-storage download is unavailable.
+            awk '/^test .* \.\.\. FAILED$/ { print "::error title=Rust test failed::" $0 }' "$RUNNER_TEMP/opendoc-rust-tests.log"
+          fi
+          exit "$test_status"
+      - name: Run documentation tests
+        run: cargo test --doc --workspace --all-features --locked
+
+  benchmark-smoke:
+    name: benchmark-smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Run release benchmark smoke
+        run: >-
+          cargo run -p opendoc-benchmark --release --locked --
+          --smoke
+          --source-revision "${GITHUB_SHA}"
+          --source-state clean
+          --output target/benchmarks/ci-smoke.json
+      - name: Validate benchmark report
+        run: |
+          jq -e '
+            .schemaVersion == 1
+            and .mode == "smoke"
+            and .buildProfile == "release"
+            and (.cases | length == 6)
+            and ([.cases[].id] | sort) == ([
+              "docx.package_open.minimal",
+              "docx.part_read.document_xml",
+              "layout.repaginate.keystroke_240_paragraphs",
+              "layout.repaginate.keystroke_240_paragraphs_markup",
+              "model.normalized_load.100_paragraphs",
+              "sdk.typing.100_graphemes"
+            ] | sort)
+            and all(.cases[];
+              .measuredSamples == 2
+              and .iterationsPerSample == 1
+              and (.outputChecksum | test("^[0-9a-f]{16}$"))
+            )
+          ' target/benchmarks/ci-smoke.json
+
+  fuzz-build:
+    name: fuzz-build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned nightly Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: nightly-2026-07-20
+      - name: Install cargo-fuzz
+        run: >-
+          cargo +nightly-2026-07-20 install cargo-fuzz
+          --version 0.13.2
+          --locked
+      - name: Build package and content fuzz targets
+        run: |
+          cargo +nightly-2026-07-20 fuzz build bounded_package
+          cargo +nightly-2026-07-20 fuzz build docx_package
+          cargo +nightly-2026-07-20 fuzz build docx_recovering_import
+          cargo +nightly-2026-07-20 fuzz build odt_package
+          cargo +nightly-2026-07-20 fuzz build odt_content
+          cargo +nightly-2026-07-20 fuzz build rtf_import
+          cargo +nightly-2026-07-20 fuzz build pdf_import
+      # The C ABI (crates/opendoc-ffi) under arbitrary call sequences: null,
+      # stale, double-freed and wrong-kind handles, wrong lengths, out-of-order
+      # frees (docs/176 section 12.14). Built here and run for a bounded time,
+      # so a crash the target finds fails the job rather than waiting for a
+      # campaign someone remembers to start.
+      - name: Build and run the C ABI fuzz target
+        run: |
+          cargo +nightly-2026-07-20 fuzz build ffi_calls
+          mkdir -p target/fuzz-corpus/ffi_calls
+          cargo +nightly-2026-07-20 fuzz run ffi_calls target/fuzz-corpus/ffi_calls -- \
+            -max_total_time=120 -timeout=20 -max_len=4096 -rss_limit_mb=3072
+      - name: Verify fuzz lockfile remains unchanged
+        run: git diff --exit-code -- fuzz/Cargo.lock
+
+  docs:
+    name: docs
+    runs-on: ubuntu-24.04
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Build API documentation
+        run: cargo doc --workspace --all-features --no-deps --locked
+
+  wasm:
+    name: wasm
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+          targets: wasm32-unknown-unknown
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Check WASM-compatible foundation
+        run: cargo check --workspace --all-features --locked --target wasm32-unknown-unknown
+
+  # The Viewer SDK package (docs/176 §4.5): builds @casualoffice/opendoc-viewer
+  # exactly as `packages/opendoc-viewer/build.sh` ships it, then drives the real
+  # module through its JS API in Node. This is the only place the core-font
+  # policy is exercised (it is a `wasm32` build setting, so no native test can
+  # see it) and the only place the viewer's download budget is measured.
+  viewer-package:
+    name: viewer-package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+          targets: wasm32-unknown-unknown
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: wasm-pack@0.15.0
+          fallback: none
+      - name: Install binaryen
+        uses: ./.github/actions/install-binaryen
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Build the viewer package
+        run: ./packages/opendoc-viewer/build.sh
+      - name: Test the viewer package
+        run: node --test packages/opendoc-viewer/test/*.test.mjs
+
+  # The headless SDK package (docs/176 section 12): build the wasm module, run
+  # the package's own tests (API, docx-js-style builder, templates, npm pack
+  # contents). Nothing is published.
+  sdk-package:
+    name: sdk-package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+          targets: wasm32-unknown-unknown
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: wasm-pack@0.15.0
+          fallback: none
+      - name: Install binaryen
+        uses: ./.github/actions/install-binaryen
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Build the SDK package
+        run: ./packages/opendoc/build.sh
+      - name: Test the SDK package
+        run: node --test packages/opendoc/test/*.test.mjs
+
+  # The Python wheel (PyO3, maturin) and the Java binding (FFM over the C ABI),
+  # docs/176 sections 12.8 and 12.9. Built and tested only; nothing is published.
+  sdk-bindings:
+    name: sdk-bindings
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Install Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Install Java
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "22"
+      - name: Build and test the Python wheel
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          pip install "maturin>=1.8,<2" pytest
+          cd bindings/python
+          maturin develop --release --locked
+          pytest -q tests
+      - name: Build and test the Java binding
+        run: ./bindings/java/build.sh
+
+  # Sharded across four runners rather than crowded onto one.
+  #
+  # The suite is ~1,275 tests and was taking 39-55 minutes on a single runner,
+  # which made it the long pole on every merge: a red `main` could not be
+  # confirmed fixed for the better part of an hour, and a queued run held the
+  # concurrency slot for everything behind it.
+  #
+  # Sharding, NOT raising `--workers`. Playwright defaults to half the runner's
+  # cores (2 of 4 here), and this suite has a documented set of specs that fail
+  # under worker contention on a clean tree — `context-menu`,
+  # `header-footer-editing`, `object-command-reach`, `table-editing-ux`. Packing
+  # more workers onto one runner would buy wall-clock by making those flakier,
+  # which trades a slow honest gate for a fast unreliable one. Six shards each
+  # keep the same per-runner concurrency and simply run a sixth of the tests.
+  # Four was the count until 2026-10-31, when #917-#919's specs pushed two
+  # shards past the 45-minute job limit (one finished its last test and was
+  # still cancelled); more shards, not a longer limit, keeps each one honest.
+  #
+  # `fail-fast: false` so one shard's failure still lets the others report; a
+  # partial picture is exactly how a second, unrelated failure gets missed.
+  browser-smoke:
+    name: browser-smoke (${{ matrix.shard }}/6)
+    runs-on: ubuntu-24.04
+    # Shard 1 reached test 377/387 before the old 30-minute cap cancelled it.
+    # Keep enough headroom for runner variance without masking test failures.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+          targets: wasm32-unknown-unknown
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: wasm-pack@0.15.0
+          fallback: none
+      - name: Install binaryen
+        uses: ./.github/actions/install-binaryen
+      - name: Build the webapp
+        run: ./webapp/build.sh
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - name: Install webapp Node dependencies
+        run: npm ci --prefix webapp
+      - name: Install Playwright Chromium
+        run: npx --prefix webapp playwright install --with-deps chromium
+      # Only the first shard runs the unit suite: it is the same suite on every
+      # shard and takes the same time, so running it six times buys nothing.
+      - name: Run webapp unit tests
+        if: matrix.shard == 1
+        shell: bash
+        run: |
+          unit_status=0
+          npm run --prefix webapp test:unit 2>&1 | tee "$RUNNER_TEMP/opendoc-web-tests.log" || unit_status=$?
+          if [ "$unit_status" -ne 0 ]; then
+            awk '/^not ok / { print "::error title=Webapp unit test failed::" $0 }' "$RUNNER_TEMP/opendoc-web-tests.log"
+            awk '/engine module is [0-9,]+ B|code section is [0-9,]+ B/ { print "::notice title=WASM size measurement::" $0 }' "$RUNNER_TEMP/opendoc-web-tests.log"
+          fi
+          exit "$unit_status"
+      - name: Build optional Share host relay
+        run: cargo build -p opendoc-relay --locked
+      - name: Run browser smoke suite
+        run: npx playwright test --shard=${{ matrix.shard }}/6
+        working-directory: webapp
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-report-shard-${{ matrix.shard }}
+          path: webapp/playwright-report/
+          retention-days: 7
+
+  platform:
+    name: platform (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS-arm64
+            os: macos-15
+            toolchain: 1.96.0
+            command: cargo test --workspace --all-features --locked
+          - name: Windows-x64
+            os: windows-2025
+            toolchain: 1.96.0
+            command: cargo test --workspace --all-features --locked
+          - name: MSRV
+            os: ubuntu-24.04
+            toolchain: 1.88.0
+            command: cargo check --workspace --all-targets --all-features --locked
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - name: Check platform
+        run: ${{ matrix.command }}
+
+  dependency-policy:
+    name: dependency-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: cargo-deny@0.20.2
+          fallback: none
+      - name: Check dependency licenses, versions, and sources
+        run: cargo deny --locked check bans licenses sources
+      - name: Check fuzz dependency licenses, versions, and sources
+        run: >-
+          cargo deny --manifest-path fuzz/Cargo.toml --locked
+          check bans licenses sources
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: cargo-audit@0.22.2
+          fallback: none
+      - name: Check RustSec advisories
+        run: cargo audit --deny warnings
+      - name: Check fuzz RustSec advisories
+        run: cargo audit --file fuzz/Cargo.lock --deny warnings
+
+  repository-policy:
+    name: repository-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+      - name: Validate locked workspace metadata
+        run: cargo metadata --locked --format-version 1 --no-deps > /dev/null
+      - name: Validate locked fuzz metadata
+        run: >-
+          cargo metadata --manifest-path fuzz/Cargo.toml --locked
+          --format-version 1 --no-deps > /dev/null
+      - name: Verify fixture manifest checksums
+        run: |
+          jq -r '.fixtures[] | "\(.sha256)  fixtures/\(.path)"' fixtures/manifest.json \
+            | sha256sum --check -
+      - name: Validate visual baseline metadata
+        run: |
+          jq -e '
+            any(.fixtures[]; .visualBaseline != null)
+            and all(.fixtures[];
+              .visualBaseline == null
+              or (
+                (.visualBaseline.renderer | type == "string" and length > 0)
+                and (.visualBaseline.platform | type == "string" and length > 0)
+                and (.visualBaseline.fontSet | type == "string" and length > 0)
+                and (.visualBaseline.pageSizeTwips | type == "array" and length == 2)
+                and all(.visualBaseline.pageSizeTwips[]; type == "number" and . > 0)
+                and (.visualBaseline.pageCount | type == "number" and . > 0)
+                and (.visualBaseline.dpi | type == "number" and . > 0)
+                and (.visualBaseline.format == "rgba8-fnv1a64")
+                and (.visualBaseline.hash | test("^[0-9a-f]{16}$"))
+              )
+            )
+          ' fixtures/manifest.json
+      - name: Reject tracked symlinks
+        run: |
+          # A symlink named `node_modules` was committed as a 120000 blob
+          # pointing at one developer machine's absolute path. `.gitignore` had
+          # `node_modules/`, which matches a DIRECTORY and not a symlink, so
+          # `git add` took it. On a runner that link dangles and the Pages job
+          # dies in `tar: ./node_modules: File removed before we read it` —
+          # a green CI and a broken deploy.
+          #
+          # No tracked file in this repository is a symlink, and none needs to
+          # be, so the rule is simply: none.
+          symlinks="$(git ls-files -s | awk '$1 == "120000" { print $4 }')"
+          if [ -n "${symlinks}" ]; then
+            echo "::error::tracked symlink(s) found; they break the Pages tarball:"
+            printf '  %s\n' ${symlinks}
+            exit 1
+          fi
+      - name: Reject unmanifested or missing fixtures
+        run: |
+          jq -r '.fixtures[].path' fixtures/manifest.json | sort > "${RUNNER_TEMP}/manifest-paths"
+          for fixture in fixtures/corpus/*.docx fixtures/generated/*.docx; do
+            printf '%s\n' "${fixture#fixtures/}"
+          done | sort > "${RUNNER_TEMP}/actual-paths"
+          diff -u "${RUNNER_TEMP}/manifest-paths" "${RUNNER_TEMP}/actual-paths"
+      - name: Validate committed benchmark baselines
+        run: |
+          for report in benchmarks/baselines/*.json; do
+            jq -e '
+              .schemaVersion == 1
+              and .mode == "full"
+              and .buildProfile == "release"
+              and .sourceState == "clean"
+              and (.sourceRevision | test("^[0-9A-Za-z._-]{1,64}$"))
+              and (.environment.id | test("^[0-9A-Za-z._-]{1,64}$"))
+              and (.cases | length > 0)
+              and all(.cases[];
+                .measuredSamples > 0
+                and .iterationsPerSample > 0
+                and .medianNanosecondsPerIteration > 0
+                and .p95NanosecondsPerIteration > 0
+                and (.outputChecksum | test("^[0-9a-f]{16}$"))
+                and (.maxRegressionBasisPoints >= 0 and .maxRegressionBasisPoints <= 10000)
+              )
+            ' "${report}"
+          done
+      - name: Reject merge-conflict markers
+        shell: bash
+        run: |
+          # Git writes a marker as exactly seven characters: `<<<<<<< ` and
+          # `>>>>>>> ` carry a ref after them, `|||||||` is diff3's base, and
+          # `=======` sits alone on its line. Matching a PREFIX instead flags an
+          # ornamental rule — a NOTICE separating its third-party sections with
+          # a line of equals signs is not a conflict, and this job failed on
+          # exactly that. Anchored, so it still catches every real marker.
+          if git grep -nE '^(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|)( |$)|^=======$'; then
+            exit 1
+          fi

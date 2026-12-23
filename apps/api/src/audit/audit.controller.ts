@@ -19,7 +19,7 @@ import { RequirePermissions } from '../auth/decorators/permissions.decorator.js'
 
 @Controller('audit-logs')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-@RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+@RequireRoles('SUPERADMIN', 'DOCUMENT_CONTROL')
 export class AuditController {
   constructor(private readonly auditLogService: AuditLogService) {}
 

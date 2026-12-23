@@ -38,7 +38,7 @@ interface AuthenticatedRequest extends Request {
 
 @Controller('document-types')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
-@RequireRoles('IT_SUPERADMIN')
+@RequireRoles('SUPERADMIN')
 export class DocumentTypesController {
   constructor(
     private readonly documentTypesService: DocumentTypesService,
@@ -69,7 +69,7 @@ export class DocumentTypesController {
   }
 
   @Get('workflow-options')
-  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequireRoles('SUPERADMIN', 'DOCUMENT_CONTROL')
   @RequirePermissions('approval.workflow.manage')
   getWorkflowOptions() {
     return this.documentTypesService.getWorkflowOptions();

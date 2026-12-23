@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { RedisModule } from './redis/redis.module.js';
 
 import { ConfigModule } from '@nestjs/config';
 
@@ -33,6 +34,12 @@ import { DocumentTypesModule } from './documents-type/document-types.module.js';
 
 import { ApprovalsModule } from './approvals/approvals.module.js';
 
+import { SettingsModule } from './settings/settings.module.js';
+
+import { NotificationsModule } from './notifications/notifications.module.js';
+
+import { SignatureModule } from './signature/signature.module.js';
+
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -40,6 +47,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+
+    RedisModule,
 
     ScheduleModule.forRoot(),
 
@@ -57,7 +66,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuditModule,
     AuthModule,
     RegistrationModule,
-    UsersModule,
     DashboardModule,
     DocumentsModule,
     ApprovalsModule,
@@ -65,8 +73,10 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AccessControlModule,
     UsersModule,
     DepartmentsModule,
-    DashboardModule,
     DocumentTypesModule,
+    SettingsModule,
+    NotificationsModule,
+    SignatureModule,
   ],
 
   controllers: [AppController],

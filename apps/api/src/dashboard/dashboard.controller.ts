@@ -14,7 +14,7 @@ import { RequireRoles } from '../auth/decorators/roles.decorator.js';
 
 @Controller('dashboard')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@RequireRoles('IT_SUPERADMIN')
+@RequireRoles('SUPERADMIN')
 export class DashboardController {
   constructor(
     private readonly dashboardService: DashboardService,

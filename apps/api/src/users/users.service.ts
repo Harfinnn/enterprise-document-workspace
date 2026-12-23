@@ -23,6 +23,11 @@ import { UpdateUserStatusDto } from './dto/update-user-status.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { AntiLockoutService } from '../authorization/services/anti-lockout.service.js';
 import { AuthorizationStateLockService } from '../authorization/services/authorization-state-lock.service.js';
+import {
+  isSuperadminRoleCode,
+  normalizeRoleCode,
+  SUPERADMIN_ROLE_CODE_ALIASES,
+} from '../auth/role-code.js';
 
 interface UserManagementMetadata {
   actorUserId: string;
@@ -148,7 +153,16 @@ export class UsersService {
     ]);
 
     return {
-      data: users,
+      data: users.map((user) => ({
+        ...user,
+        userRoles: user.userRoles.map((userRole) => ({
+          ...userRole,
+          role: {
+            ...userRole.role,
+            code: normalizeRoleCode(userRole.role.code),
+          },
+        })),
+      })),
       meta: {
         page,
         limit,
@@ -207,7 +221,18 @@ export class UsersService {
       throw new NotFoundException('Pengguna tidak ditemukan.');
     }
 
-    return { data: user };
+    return {
+      data: {
+        ...user,
+        userRoles: user.userRoles.map((userRole) => ({
+          ...userRole,
+          role: {
+            ...userRole.role,
+            code: normalizeRoleCode(userRole.role.code),
+          },
+        })),
+      },
+    };
   }
 
   // ==========================================
@@ -218,7 +243,7 @@ export class UsersService {
     const roles = await this.prisma.role.findMany({
       where: {
         code: {
-          not: 'IT_SUPERADMIN',
+          notIn: [...SUPERADMIN_ROLE_CODE_ALIASES],
         },
       },
       orderBy: {
@@ -395,14 +420,14 @@ export class UsersService {
         },
       });
       if (!existing) throw new NotFoundException('Pengguna tidak ditemukan.');
-      if (existing.userRoles.some(({ role }) => role.code === 'IT_SUPERADMIN')) {
+      if (existing.userRoles.some(({ role }) => isSuperadminRoleCode(role.code))) {
         throw new ForbiddenException(
-          'Role IT_SUPERADMIN tidak dapat diubah melalui pengelolaan pengguna.',
+          'Role SUPERADMIN tidak dapat diubah melalui pengelolaan pengguna.',
         );
       }
 
       const roles = await tx.role.findMany({
-        where: { id: { in: dto.roleIds }, code: { not: 'IT_SUPERADMIN' } },
+        where: { id: { in: dto.roleIds }, code: { notIn: [...SUPERADMIN_ROLE_CODE_ALIASES] } },
         select: { id: true, code: true },
       });
       if (roles.length !== dto.roleIds.length) {
@@ -531,9 +556,9 @@ export class UsersService {
         },
       });
       if (!existing) throw new NotFoundException('Pengguna tidak ditemukan.');
-      if (existing.userRoles.some(({ role }) => role.code === 'IT_SUPERADMIN')) {
+      if (existing.userRoles.some(({ role }) => isSuperadminRoleCode(role.code))) {
         throw new ForbiddenException(
-          'Status akun IT_SUPERADMIN tidak dapat diubah melalui fitur ini.',
+          'Status akun SUPERADMIN tidak dapat diubah melalui fitur ini.',
         );
       }
       if (dto.isActive && !existing.emailVerifiedAt) {
@@ -700,7 +725,7 @@ export class UsersService {
       where: {
         id: dto.roleId,
         code: {
-          not: 'IT_SUPERADMIN',
+          notIn: [...SUPERADMIN_ROLE_CODE_ALIASES],
         },
       },
       select: {
@@ -728,7 +753,7 @@ export class UsersService {
         requestId: metadata.requestId,
       });
       const currentRole = await tx.role.findFirst({
-        where: { id: role.id, code: { not: 'IT_SUPERADMIN' } },
+        where: { id: role.id, code: { notIn: [...SUPERADMIN_ROLE_CODE_ALIASES] } },
         select: { id: true, code: true, name: true },
       });
       if (!currentRole) {

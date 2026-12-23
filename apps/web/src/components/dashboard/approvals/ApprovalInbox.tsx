@@ -16,6 +16,27 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "../../../services/api";
+import DocumentPreview from "../document-workspace/DocumentPreview";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
+
+import { toast } from "sonner";
+
+const HISTORY_ACTION_OPTIONS: SelectOption[] = [
+  { value: "ALL", label: "Semua tindakan" },
+  { value: "APPROVE", label: "Approve" },
+  { value: "REJECT", label: "Reject" },
+  { value: "RETURN_TO_SUBMITTER", label: "Return" },
+  { value: "ROLLBACK_TO_PREVIOUS", label: "Rollback" },
+];
+
+const HISTORY_STATUS_OPTIONS: SelectOption[] = [
+  { value: "ALL", label: "Semua status" },
+  { value: "IN_PROGRESS", label: "Dalam proses" },
+  { value: "APPROVED", label: "Disetujui" },
+  { value: "REJECTED", label: "Ditolak" },
+  { value: "RETURNED", label: "Dikembalikan" },
+  { value: "CANCELLED", label: "Dibatalkan" },
+];
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -149,6 +170,34 @@ interface ApprovalInboxResponse {
   data: ApprovalItem[];
   total: number;
   recentDecisions?: RecentDecision[];
+  returnedRequests?: ReturnedRevisionRequest[];
+}
+
+interface ReturnedRevisionRequest {
+  id: string;
+  status: string;
+  submittedAt: string;
+  completedAt: string | null;
+  documentDate: string | null;
+  expiredAt: string | null;
+  revisionType: string | null;
+  changeNotes: string | null;
+  document: {
+    id: string;
+    documentNumber: string;
+    title: string;
+  };
+  workingCopy: {
+    id: string;
+    originalFileName: string;
+    mimeType: string;
+    status: string;
+  };
+  actionLogs: {
+    comments: string;
+    createdAt: string;
+    actor: { fullName: string };
+  }[];
 }
 
 interface RecentDecision {
@@ -334,6 +383,11 @@ export default function ApprovalInbox({
     useState<ManagementHistoryEntry | null>(null);
   const [historyDetailLoading, setHistoryDetailLoading] = useState(false);
   const [items, setItems] = useState<ApprovalItem[]>([]);
+  const [returnedRequests, setReturnedRequests] = useState<
+    ReturnedRevisionRequest[]
+  >([]);
+  const [editingReturned, setEditingReturned] =
+    useState<ReturnedRevisionRequest | null>(null);
   const [recentDecisions, setRecentDecisions] = useState<RecentDecision[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -535,6 +589,9 @@ export default function ApprovalInbox({
       setError("");
 
       setItems(Array.isArray(result.data) ? result.data : []);
+      setReturnedRequests(
+        Array.isArray(result.returnedRequests) ? result.returnedRequests : [],
+      );
       setRecentDecisions(
         Array.isArray(result.recentDecisions) ? result.recentDecisions : [],
       );
@@ -625,8 +682,8 @@ export default function ApprovalInbox({
             : decision.action === "rollback"
               ? "Rollback"
               : "Return";
-      setNotice({
-        text: `${actionName} berhasil disimpan oleh ${processedBy}.`,
+      toast.success(`${actionName} berhasil disimpan.`, {
+        description: `Diproses oleh ${processedBy}.`,
       });
       setDecision(null);
       setDecisionComments("");
@@ -665,6 +722,9 @@ export default function ApprovalInbox({
 
         setError("");
         setItems(Array.isArray(result.data) ? result.data : []);
+        setReturnedRequests(
+          Array.isArray(result.returnedRequests) ? result.returnedRequests : [],
+        );
         setRecentDecisions(
           Array.isArray(result.recentDecisions) ? result.recentDecisions : [],
         );
@@ -701,6 +761,14 @@ export default function ApprovalInbox({
 
     return Array.from(options.values());
   }, [items]);
+
+  const stepFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "ALL", label: "Semua Tahapan" },
+      ...stepOptions.map((step) => ({ value: step, label: step })),
+    ],
+    [stepOptions],
+  );
 
   const filteredItems = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -918,19 +986,15 @@ export default function ApprovalInbox({
             />
           </div>
 
-          <select
+          <CustomSelect
+            ariaLabel="Filter tahapan approval"
+            placeholder="Semua Tahapan"
+            options={stepFilterOptions}
             value={stepFilter}
-            onChange={(event) => setStepFilter(event.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 outline-none focus:border-edw-teal"
-          >
-            <option value="ALL">Semua Tahapan</option>
-
-            {stepOptions.map((step) => (
-              <option key={step} value={step}>
-                {step}
-              </option>
-            ))}
-          </select>
+            onChange={(nextValue) => setStepFilter(nextValue)}
+            className="lg:w-56"
+            triggerClassName="py-3"
+          />
         </div>
       </div>
 
@@ -973,6 +1037,77 @@ export default function ApprovalInbox({
             ×
           </button>
         </div>
+      )}
+
+      {returnedRequests.length > 0 && (
+        <section className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+          <div className="border-b border-amber-100 bg-amber-50/70 px-5 py-4">
+            <h2 className="font-bold text-edw-navy">Revisi Dikembalikan</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Dokumen yang dikembalikan kepada Anda untuk diperbaiki.
+            </p>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {returnedRequests.map((request) => {
+              const returnLog = request.actionLogs[0];
+              const canEditReturnedCopy =
+                request.status === "RETURNED" &&
+                request.workingCopy.status === "DRAFT";
+
+              return (
+                <article key={request.id} className="p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-edw-teal">
+                        {request.document.documentNumber} · Revisi{" "}
+                        {request.revisionType}
+                      </p>
+                      <h3 className="mt-1 font-semibold text-edw-navy">
+                        {request.document.title}
+                      </h3>
+                      <p className="mt-2 text-sm text-slate-600">
+                        Working Copy:{" "}
+                        <b>{request.workingCopy.originalFileName}</b>
+                        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                          {request.workingCopy.status}
+                        </span>
+                      </p>
+                      {request.changeNotes && (
+                        <p className="mt-2 text-sm text-slate-600">
+                          Catatan revisi: {request.changeNotes}
+                        </p>
+                      )}
+                      <div className="mt-3 rounded-lg border border-amber-100 bg-amber-50/60 p-3">
+                        <p className="text-xs font-semibold text-amber-900">
+                          Catatan pengembalian
+                          {returnLog ? ` · ${returnLog.actor.fullName}` : ""}
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm text-amber-950">
+                          {returnLog?.comments ||
+                            "Tidak ada komentar pengembalian."}
+                        </p>
+                        {returnLog && (
+                          <p className="mt-1 text-xs text-amber-800">
+                            {formatDate(returnLog.createdAt)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {canEditReturnedCopy && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingReturned(request)}
+                        className="inline-flex shrink-0 items-center justify-center rounded-lg bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700"
+                      >
+                        Edit Revision
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* APPROVAL LIST */}
@@ -1214,37 +1349,30 @@ export default function ApprovalInbox({
                   placeholder="Cari nomor atau judul dokumen"
                   className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />
-                <select
-                  aria-label="Filter tindakan keputusan terbaru"
+                <CustomSelect
+                  ariaLabel="Filter tindakan keputusan terbaru"
+                  placeholder="Semua tindakan"
+                  options={HISTORY_ACTION_OPTIONS}
                   value={historyAction}
-                  onChange={(event) => {
-                    setHistoryAction(event.target.value);
+                  onChange={(nextValue) => {
+                    setHistoryAction(nextValue);
                     setHistoryPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="ALL">Semua tindakan</option>
-                  <option value="APPROVE">Approve</option>
-                  <option value="REJECT">Reject</option>
-                  <option value="RETURN_TO_SUBMITTER">Return</option>
-                  <option value="ROLLBACK_TO_PREVIOUS">Rollback</option>
-                </select>
-                <select
-                  aria-label="Filter status keputusan terbaru"
+                  size="sm"
+                  className="sm:w-44"
+                />
+                <CustomSelect
+                  ariaLabel="Filter status keputusan terbaru"
+                  placeholder="Semua status"
+                  options={HISTORY_STATUS_OPTIONS}
                   value={historyStatus}
-                  onChange={(event) => {
-                    setHistoryStatus(event.target.value);
+                  onChange={(nextValue) => {
+                    setHistoryStatus(nextValue);
                     setHistoryPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="ALL">Semua status</option>
-                  <option value="IN_PROGRESS">Dalam proses</option>
-                  <option value="APPROVED">Disetujui</option>
-                  <option value="REJECTED">Ditolak</option>
-                  <option value="RETURNED">Dikembalikan</option>
-                  <option value="CANCELLED">Dibatalkan</option>
-                </select>
+                  size="sm"
+                  className="sm:w-44"
+                />
               </div>
               {historyError && (
                 <div
@@ -1478,6 +1606,36 @@ export default function ApprovalInbox({
             </div>
           </div>
         </div>
+      )}
+
+      {editingReturned && (
+        <DocumentPreview
+          documentId={editingReturned.document.id}
+          documentName={editingReturned.document.title}
+          workingCopyId={editingReturned.workingCopy.id}
+          fileName={editingReturned.workingCopy.originalFileName}
+          mimeType={editingReturned.workingCopy.mimeType}
+          mode="edit"
+          canEditWorkingCopy
+          canSubmitRevision={false}
+          allowApprovalSubmit={false}
+          returnedRevision={{
+            documentDate: editingReturned.documentDate,
+            expiredAt: editingReturned.expiredAt,
+            revisionType: editingReturned.revisionType,
+            changeNotes: editingReturned.changeNotes,
+          }}
+          onResubmitted={(approvalRequestId) => {
+            setEditingReturned(null);
+
+            toast.success("Revisi berhasil dikirim kembali.", {
+              description: `Nomor pengajuan baru: ${approvalRequestId}`,
+            });
+
+            void fetchInbox(true);
+          }}
+          onClose={() => setEditingReturned(null)}
+        />
       )}
     </div>
   );

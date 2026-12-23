@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
 export type WorkspaceRole =
-  | "IT_SUPERADMIN"
+  | "SUPERADMIN"
   | "DOCUMENT_CONTROL"
   | "MANAGEMENT"
   | "DEPARTMENT_HEAD"

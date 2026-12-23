@@ -1,0 +1,15 @@
+# wasm/site build output — rebuilt locally and in CI; chrome fonts stay tracked.
+/pkg/
+/pkg-pdf/
+/assets/*
+!/assets/fonts/
+!/assets/fonts/*
+/demo.docx
+/sample.docx
+
+# Playwright run artifacts (test-results/, HTML report) — regenerated per run.
+/playwright-report/
+/test-results/
+
+# OCR models staged by tools/stage-ocr-models.mjs for the Pages build only.
+/ocr/

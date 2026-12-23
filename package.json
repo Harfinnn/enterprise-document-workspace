@@ -12,5 +12,8 @@
   "packageManager": "pnpm@12.21.0",
   "dependencies": {
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }

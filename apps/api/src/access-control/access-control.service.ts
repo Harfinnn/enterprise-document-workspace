@@ -13,6 +13,7 @@ import { CreateRoleDto } from './dto/create-role.dto.js';
 import { UpdateRoleDto } from './dto/update-role.dto.js';
 import { AntiLockoutService } from '../authorization/services/anti-lockout.service.js';
 import { AuthorizationStateLockService } from '../authorization/services/authorization-state-lock.service.js';
+import { normalizeRoleCode } from '../auth/role-code.js';
 
 export interface AuthorizationMutationMetadata {
   requestId?: string;
@@ -50,7 +51,7 @@ export class AccessControlService {
 
     return roles.map((role) => ({
       id: role.id,
-      code: role.code,
+      code: normalizeRoleCode(role.code),
       name: role.name,
       description: role.description,
       isSystem: role.isSystem,
@@ -137,7 +138,7 @@ export class AccessControlService {
     return {
       role: {
         id: role.id,
-        code: role.code,
+        code: normalizeRoleCode(role.code),
         name: role.name,
         description: role.description,
         isSystem: role.isSystem,
@@ -201,7 +202,7 @@ export class AccessControlService {
       );
       const denialAudit = {
         requestId: metadata.requestId,
-        roleCode: currentRole.code,
+        roleCode: normalizeRoleCode(currentRole.code),
         previousPermissionCodes: previousPermissions
           .map(({ permission }) => permission.code)
           .sort(),
@@ -258,7 +259,7 @@ export class AccessControlService {
         entityId: roleId,
         metadata: {
           requestId: metadata.requestId,
-          roleCode: currentRole.code,
+          roleCode: normalizeRoleCode(currentRole.code),
           roleName: currentRole.name,
           previousPermissionCodes: denialAudit.previousPermissionCodes,
           newPermissionCodes: [...permissionCodes].sort(),
@@ -328,7 +329,7 @@ export class AccessControlService {
           userAgent: metadata.userAgent,
           metadata: {
             requestId: metadata.requestId,
-            code: role.code,
+            code: normalizeRoleCode(role.code),
             name: role.name,
             isSystem: role.isSystem,
             outcome: 'SUCCEEDED',
@@ -425,7 +426,7 @@ export class AccessControlService {
             userAgent: metadata.userAgent,
             metadata: {
               requestId: metadata.requestId,
-              roleCode: currentRole.code,
+              roleCode: normalizeRoleCode(currentRole.code),
               previousPermissionCodes: previousPermissions
                 .map(({ permission }) => permission.code)
                 .sort(),
@@ -458,7 +459,7 @@ export class AccessControlService {
         userAgent: metadata.userAgent,
         metadata: {
           requestId: metadata.requestId,
-          code: currentRole.code,
+          code: normalizeRoleCode(currentRole.code),
           name: currentRole.name,
           isSystem: currentRole.isSystem,
           previousPermissionCodes: previousPermissions
@@ -485,7 +486,7 @@ export class AccessControlService {
 
     return {
       id: outcome.role.id,
-      code: outcome.role.code,
+      code: normalizeRoleCode(outcome.role.code),
       name: outcome.role.name,
       deleted: true,
     };
@@ -553,7 +554,7 @@ export class AccessControlService {
         userAgent: metadata.userAgent,
         metadata: {
           requestId: metadata.requestId,
-          code: role.code,
+          code: normalizeRoleCode(role.code),
           oldName: role.name,
           newName: updatedRole.name,
           oldDescription: role.description,
@@ -631,7 +632,7 @@ export class AccessControlService {
       const counts = userCountByRole.get(role.id) || { total: 0, active: 0, inactive: 0 };
       return {
         roleId: role.id,
-        roleCode: role.code,
+        roleCode: normalizeRoleCode(role.code),
         roleName: role.name,
         isSystem: role.isSystem,
         userCount: counts.total,
@@ -662,7 +663,7 @@ export class AccessControlService {
         usersWithoutRole: members.filter((user) => user.userRoles.length === 0).length,
         roleDistribution: roles.map((role) => ({
           roleId: role.id,
-          roleCode: role.code,
+          roleCode: normalizeRoleCode(role.code),
           roleName: role.name,
           userCount: roleCounts.get(role.id) || 0,
         })),
@@ -720,7 +721,7 @@ export class AccessControlService {
         })).sort((a, b) => a.module.localeCompare(b.module)),
         rolePermissionDistribution: roles.map((role) => ({
           roleId: role.id,
-          roleCode: role.code,
+          roleCode: normalizeRoleCode(role.code),
           roleName: role.name,
           permissionCount: role.rolePermissions.length,
           permissionPercentage: percent(role.rolePermissions.length, permissions.length),

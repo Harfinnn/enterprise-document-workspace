@@ -58,6 +58,6 @@ import { AuthorizationModule } from '../authorization/authorization.module.js';
     AccountActivationService,
     PhoneVerificationService,
   ],
-  exports: [AuthService],
+  exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

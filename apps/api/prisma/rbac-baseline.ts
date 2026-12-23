@@ -160,6 +160,26 @@ export const PERMISSION_CATALOG = [
     module: 'SIGNATURE',
   },
   {
+    code: 'signature.submit',
+    name: 'Mengajukan dokumen untuk tanda tangan',
+    module: 'SIGNATURE',
+  },
+  {
+    code: 'signature.review',
+    name: 'Memproses review pengajuan tanda tangan',
+    module: 'SIGNATURE',
+  },
+  {
+    code: 'signature.assign',
+    name: 'Menetapkan signatory pengajuan tanda tangan',
+    module: 'SIGNATURE',
+  },
+  {
+    code: 'signature.profile.manage',
+    name: 'Mengelola profil tanda tangan pribadi',
+    module: 'SIGNATURE',
+  },
+  {
     code: 'signature.execute',
     name: 'Melakukan tanda tangan',
     module: 'SIGNATURE',
@@ -187,6 +207,11 @@ export const PERMISSION_CATALOG = [
   {
     code: 'signature.provider.manage',
     name: 'Mengelola provider tanda tangan',
+    module: 'SIGNATURE',
+  },
+  {
+    code: 'signature.artifact.revoke',
+    name: 'Mencabut PDF final tanda tangan',
     module: 'SIGNATURE',
   },
 
@@ -293,6 +318,11 @@ export const PERMISSION_CATALOG = [
   {
     code: 'department.head.assign',
     name: 'Menetapkan kepala departemen',
+    module: 'DEPARTMENT',
+  },
+  {
+    code: 'department-reports.read',
+    name: 'Melihat laporan departemen',
     module: 'DEPARTMENT',
   },
 
@@ -419,7 +449,7 @@ export const SYSTEM_ROLES = [
   // IT SUPERADMIN
   // =====================================================
   {
-    code: 'IT_SUPERADMIN',
+    code: 'SUPERADMIN',
     name: 'IT / Superadmin',
     description:
       'Administrator teknis EDW yang mengelola pengguna, RBAC, workflow, security, konfigurasi, dan infrastruktur sistem.',
@@ -481,9 +511,18 @@ export const SYSTEM_ROLES = [
       'approval.workflow.manage',
 
       // SIGNATURE
+      'signature.read',
+      'signature.submit',
+      'signature.review',
+      'signature.assign',
+      'signature.execute',
       'signature.verify',
+      'signature.history.read',
       'signature.config.manage',
       'signature.provider.manage',
+      'signature.profile.manage',
+      'signature.cancel',
+      'signature.artifact.revoke',
 
       // CLASSIFICATION
       'classification.read',
@@ -567,6 +606,8 @@ export const SYSTEM_ROLES = [
       'approval.workflow.manage',
 
       'signature.read',
+      'signature.review',
+      'signature.assign',
       'signature.verify',
       'signature.cancel',
       'signature.history.read',
@@ -625,8 +666,8 @@ export const SYSTEM_ROLES = [
       'document.share',
       'document.version.read',
       'document.version.upload',
-
       'workflow.history.read',
+      'department-reports.read',
     ],
   },
 

@@ -14,6 +14,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
 import {
   getDocumentTypes,
   createDocumentType,
@@ -28,8 +30,15 @@ import type {
 } from "./document-types.types";
 
 import DocumentTypeFormModal from "./DocumentTypeFormModal";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 
 const LIMIT = 10;
+
+const documentTypeStatusOptions: SelectOption<DocumentTypeStatus>[] = [
+  { value: "ALL", label: "Semua Status" },
+  { value: "ACTIVE", label: "Aktif" },
+  { value: "INACTIVE", label: "Nonaktif" },
+];
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error
@@ -71,7 +80,6 @@ export default function DocumentTypesManagement() {
 
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
 
   const [statusTarget, setStatusTarget] = useState<ManagedDocumentType | null>(
     null,
@@ -158,11 +166,6 @@ export default function DocumentTypesManagement() {
     };
   }, [page, debouncedSearch, status]);
 
-  const showSuccess = (message: string) => {
-    setSuccessMessage(message);
-    setTimeout(() => setSuccessMessage(""), 3000);
-  };
-
   const openCreateModal = () => {
     setSelectedDocumentType(null);
     setFormError("");
@@ -182,10 +185,10 @@ export default function DocumentTypesManagement() {
     try {
       if (selectedDocumentType) {
         await updateDocumentType(selectedDocumentType.id, payload);
-        showSuccess("Tipe dokumen berhasil diperbarui.");
+        toast.success("Tipe dokumen berhasil diperbarui.");
       } else {
         await createDocumentType(payload);
-        showSuccess("Tipe dokumen berhasil ditambahkan.");
+        toast.success("Tipe dokumen berhasil ditambahkan.");
       }
 
       setModalOpen(false);
@@ -213,7 +216,7 @@ export default function DocumentTypesManagement() {
 
       await updateDocumentTypeStatus(statusTarget.id, nextStatus);
 
-      showSuccess(
+      toast.success(
         nextStatus
           ? "Tipe dokumen berhasil diaktifkan."
           : "Tipe dokumen berhasil dinonaktifkan.",
@@ -253,14 +256,6 @@ export default function DocumentTypesManagement() {
           Tambah Tipe Dokumen
         </button>
       </div>
-
-      {/* Feedback */}
-      {successMessage && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          <CheckCircle2 size={18} />
-          {successMessage}
-        </div>
-      )}
 
       {pageError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -326,18 +321,17 @@ export default function DocumentTypesManagement() {
               />
             </div>
 
-            <select
+            <CustomSelect
+              ariaLabel="Filter status tipe dokumen"
+              placeholder="Semua Status"
+              options={documentTypeStatusOptions}
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as DocumentTypeStatus);
+              onChange={(nextValue) => {
+                setStatus(nextValue);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="ACTIVE">Aktif</option>
-              <option value="INACTIVE">Nonaktif</option>
-            </select>
+              className="sm:w-44"
+            />
 
             <button
               onClick={loadDocumentTypes}

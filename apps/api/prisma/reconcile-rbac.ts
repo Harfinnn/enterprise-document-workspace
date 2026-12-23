@@ -4,6 +4,11 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PERMISSION_CATALOG, SYSTEM_ROLES } from './rbac-baseline.js';
 import { AuthorizationStateLockService } from '../src/authorization/services/authorization-state-lock.service.js';
+import {
+  normalizeRoleCode,
+  SUPERADMIN_ROLE_CODE,
+  SUPERADMIN_ROLE_CODE_ALIASES,
+} from '../src/auth/role-code.js';
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -23,15 +28,27 @@ async function main() {
   console.log();
 
   const roleCodes = SYSTEM_ROLES.map(({ code }) => code);
+  const lookupRoleCodes = [...new Set([
+    ...roleCodes,
+    ...SUPERADMIN_ROLE_CODE_ALIASES,
+  ])];
   const roles = await prisma.role.findMany({
-    where: { code: { in: roleCodes } },
+    where: { code: { in: lookupRoleCodes } },
     include: {
       rolePermissions: {
         include: { permission: { select: { id: true, code: true } } },
       },
     },
   });
-  const rolesByCode = new Map(roles.map((role) => [role.code, role]));
+  const rolesByCode = new Map(roles.map((role) => [normalizeRoleCode(role.code), role]));
+  const superadminAliases = roles.filter(({ code }) =>
+    SUPERADMIN_ROLE_CODE_ALIASES.includes(code as typeof SUPERADMIN_ROLE_CODE_ALIASES[number]),
+  );
+  if (superadminAliases.length > 1) {
+    throw new Error(
+      `Role ${SUPERADMIN_ROLE_CODE} dan alias lamanya sama-sama ditemukan; reconciliation dibatalkan.`,
+    );
+  }
   const permissions = await prisma.permission.findMany({
     where: {
       code: { in: [...new Set(PERMISSION_CATALOG.map(({ code }) => code))] },
@@ -119,14 +136,56 @@ async function main() {
       operation: 'rbac.reconcile_apply',
     });
     for (const { baseline } of changes) {
-      const role = await tx.role.findUnique({
-        where: { code: baseline.code },
+      const roleMatches = await tx.role.findMany({
+        where: {
+          code: {
+            in: baseline.code === SUPERADMIN_ROLE_CODE
+              ? [...SUPERADMIN_ROLE_CODE_ALIASES]
+              : [baseline.code],
+          },
+        },
         select: { id: true, isSystem: true },
       });
+      if (roleMatches.length > 1) {
+        throw new Error(`Role ${SUPERADMIN_ROLE_CODE} ambigu saat apply.`);
+      }
+      const role = roleMatches[0];
       if (!role?.isSystem)
         throw new Error(
           `System role ${baseline.code} berubah atau tidak ditemukan.`,
         );
+      const roleWithCode = await tx.role.findFirst({
+        where: {
+          id: role.id,
+          code: { in: [...SUPERADMIN_ROLE_CODE_ALIASES] },
+        },
+        select: { code: true },
+      });
+      if (baseline.code === SUPERADMIN_ROLE_CODE && roleWithCode?.code !== SUPERADMIN_ROLE_CODE) {
+        const previousCode = roleWithCode?.code;
+        if (!previousCode) {
+          throw new Error(
+            `Kode role ${SUPERADMIN_ROLE_CODE} tidak dapat dipastikan saat rename.`,
+          );
+        }
+        await tx.role.update({
+          where: { id: role.id },
+          data: { code: SUPERADMIN_ROLE_CODE },
+        });
+        await tx.auditLog.create({
+          data: {
+            action: 'RBAC_ROLE_CODE_RENAMED',
+            entityType: 'ROLE',
+            entityId: role.id,
+            metadata: {
+              previousCode,
+              newCode: SUPERADMIN_ROLE_CODE,
+              outcome: 'SUCCEEDED',
+              source: 'rbac:reconcile --apply',
+            },
+          },
+        });
+      }
 
       const current = await tx.rolePermission.findMany({
         where: { roleId: role.id },

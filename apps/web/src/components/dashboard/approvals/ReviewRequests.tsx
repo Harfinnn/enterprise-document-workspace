@@ -8,6 +8,10 @@ import {
   Search,
 } from "lucide-react";
 import { apiFetch } from "../../../services/api";
+import DocumentPreview from "../document-workspace/DocumentPreview";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
+
+import { toast } from "sonner";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -46,6 +50,13 @@ type ReviewRequest = {
     currentMinorVersion?: number;
   };
   submittedBy: { id: string; fullName: string };
+  workingCopy?: {
+    id: string;
+    originalFileName: string;
+    mimeType: string;
+    status: string;
+  } | null;
+  canEditReturnedRevision?: boolean;
   workflow: { id: string | null; name: string; version: number };
   steps: {
     id: string;
@@ -86,6 +97,11 @@ const statusText: Record<string, string> = {
   CANCELLED: "Dibatalkan",
 };
 
+const statusOptions: SelectOption[] = [
+  { value: "ALL", label: "Semua status" },
+  ...Object.entries(statusText).map(([value, label]) => ({ value, label })),
+];
+
 const actionText: Record<string, string> = {
   APPROVE: "APPROVE",
   REJECT: "REJECT",
@@ -123,6 +139,7 @@ export default function ReviewRequests() {
     new URLSearchParams(window.location.search).get("reviewRequest"),
   );
   const [detailError, setDetailError] = useState("");
+  const [editingRevision, setEditingRevision] = useState(false);
   const detailHistoryEntry = useRef(false);
 
   useEffect(() => {
@@ -315,10 +332,82 @@ export default function ReviewRequests() {
                   {selected.revisionType || "—"}
                 </p>
               </div>
-              <span className="w-fit rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold">
-                {statusText[selected.status] || selected.status}
-              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-fit rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold">
+                  {statusText[selected.status] || selected.status}
+                </span>
+
+                {selected.canEditReturnedRevision && selected.workingCopy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRevision(true);
+                    }}
+                    className="rounded-lg bg-edw-cyan px-4 py-2 text-sm font-bold text-edw-navy transition hover:bg-white"
+                  >
+                    Edit Revision
+                  </button>
+                )}
+              </div>
             </header>
+
+            {editingRevision && selected.workingCopy && (
+              <DocumentPreview
+                documentId={selected.document.id}
+                documentName={selected.document.title}
+                workingCopyId={selected.workingCopy.id}
+                fileName={selected.workingCopy.originalFileName}
+                mimeType={selected.workingCopy.mimeType}
+                mode="edit"
+                canEditWorkingCopy
+                canSubmitRevision={false}
+                allowApprovalSubmit={false}
+                returnedRevision={{
+                  documentDate: selected.documentDate,
+                  expiredAt: null,
+                  revisionType: selected.revisionType,
+                  changeNotes: selected.changeNotes,
+                }}
+                onResubmitted={(approvalRequestId) => {
+                  setEditingRevision(false);
+
+                  toast.success("Revisi berhasil dikirim kembali.", {
+                    description: `Nomor pengajuan baru: ${approvalRequestId}`,
+                  });
+
+                  void (async () => {
+                    setDetailLoading(true);
+
+                    try {
+                      const result = await apiFetch(
+                        `${API_URL}/approvals/review-requests/${selected.id}`,
+                      );
+
+                      const body = await result.json().catch(() => null);
+
+                      if (!result.ok) {
+                        throw new Error(
+                          body?.message ||
+                            "Gagal memperbarui detail pengajuan.",
+                        );
+                      }
+
+                      setSelected(body as ReviewRequest);
+                    } catch (cause) {
+                      setDetailError(
+                        cause instanceof Error
+                          ? cause.message
+                          : "Gagal memperbarui detail pengajuan.",
+                      );
+                    } finally {
+                      setDetailLoading(false);
+                    }
+                  })();
+                }}
+                onClose={() => setEditingRevision(false)}
+              />
+            )}
             <section className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 xl:grid-cols-3">
               <InfoCell
                 label="Pengajuan"
@@ -470,21 +559,18 @@ export default function ReviewRequests() {
               className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-edw-teal"
             />
           </div>
-          <select
+          <CustomSelect
+            ariaLabel="Filter status permintaan review"
+            placeholder="Semua status"
+            options={statusOptions}
             value={status}
-            onChange={(event) => {
+            onChange={(nextValue) => {
               setPage(1);
-              setStatus(event.target.value);
+              setStatus(nextValue);
             }}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-          >
-            <option value="ALL">Semua status</option>
-            {Object.entries(statusText).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            className="sm:w-48"
+            triggerClassName="rounded-lg"
+          />
         </div>
 
         {error && (

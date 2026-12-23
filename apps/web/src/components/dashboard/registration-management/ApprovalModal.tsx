@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { X, LoaderCircle, ShieldCheck, AlertCircle } from "lucide-react";
 
@@ -13,6 +12,8 @@ import type {
 } from "../user-management/user-management.types";
 
 import { registrationService } from "./registration.service";
+
+import { CustomSelect } from "../../ui/CustomSelect";
 
 interface ApprovalModalProps {
   registrationId: string;
@@ -114,7 +115,6 @@ export default function ApprovalModal({
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
       <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
           <div>
@@ -143,13 +143,9 @@ export default function ApprovalModal({
               Applicant
             </p>
 
-            <p className="mt-2 font-semibold text-edw-navy">
-              {applicantName}
-            </p>
+            <p className="mt-2 font-semibold text-edw-navy">{applicantName}</p>
 
-            <p className="mt-1 text-sm text-slate-500">
-              {applicantEmail}
-            </p>
+            <p className="mt-1 text-sm text-slate-500">{applicantEmail}</p>
           </div>
         </div>
 
@@ -168,22 +164,21 @@ export default function ApprovalModal({
                   Department <span className="text-red-500">*</span>
                 </label>
 
-                <select
+                <CustomSelect
                   value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
+                  onChange={setDepartmentId}
+                  placeholder="Select department"
                   disabled={submitting}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-teal-100"
-                >
-                  <option value="">Select department</option>
-
-                  {departments.map((department) => (
-                    <option key={department.id} value={department.id}>
-                      {department.code
-                        ? `${department.code} - ${department.name}`
-                        : department.name}
-                    </option>
-                  ))}
-                </select>
+                  searchable
+                  searchPlaceholder="Cari department..."
+                  emptyText="Department tidak ditemukan"
+                  options={departments.map((department) => ({
+                    value: department.id,
+                    label: department.code
+                      ? `${department.code} - ${department.name}`
+                      : department.name,
+                  }))}
+                />
               </div>
 
               {/* Role */}
@@ -192,20 +187,19 @@ export default function ApprovalModal({
                   Role <span className="text-red-500">*</span>
                 </label>
 
-                <select
+                <CustomSelect
                   value={roleId}
-                  onChange={(e) => setRoleId(e.target.value)}
+                  onChange={setRoleId}
+                  placeholder="Select role"
                   disabled={submitting}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-teal-100"
-                >
-                  <option value="">Select role</option>
-
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
+                  searchable
+                  searchPlaceholder="Cari role..."
+                  emptyText="Role tidak ditemukan"
+                  options={roles.map((role) => ({
+                    value: role.id,
+                    label: role.name,
+                  }))}
+                />
               </div>
             </>
           )}

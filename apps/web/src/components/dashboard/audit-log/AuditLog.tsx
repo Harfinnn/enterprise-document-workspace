@@ -21,6 +21,15 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "../../../services/api";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
+import DatePicker from "../../ui/DatePicker";
+
+const limitOptions: SelectOption[] = [
+  { value: "10", label: "10 / page" },
+  { value: "25", label: "25 / page" },
+  { value: "50", label: "50 / page" },
+  { value: "100", label: "100 / page" },
+];
 
 // ==========================================
 // TYPES
@@ -492,22 +501,19 @@ export default function AuditLog() {
               </div>
 
               {/* LIMIT */}
-              <select
-                value={query.limit}
-                onChange={(event) =>
+              <CustomSelect
+                ariaLabel="Jumlah log per halaman"
+                options={limitOptions}
+                value={String(query.limit)}
+                onChange={(nextValue) =>
                   setQuery((previous) => ({
                     ...previous,
-                    limit: Number(event.target.value),
+                    limit: Number(nextValue),
                     page: 1,
                   }))
                 }
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-edw-teal"
-              >
-                <option value={10}>10 / page</option>
-                <option value={25}>25 / page</option>
-                <option value={50}>50 / page</option>
-                <option value={100}>100 / page</option>
-              </select>
+                className="sm:w-36"
+              />
             </div>
           </div>
 
@@ -535,23 +541,17 @@ export default function AuditLog() {
                 className="w-32 rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-edw-teal"
               />
 
-              <input
-                type="date"
+              <DatePicker
                 value={query.startDate}
-                onChange={(event) =>
-                  updateFilter("startDate", event.target.value)
-                }
-                className="rounded-lg border border-slate-200 px-2 py-2 text-xs outline-none focus:border-edw-teal"
+                onChange={(value: string) => updateFilter("startDate", value)}
+                clearable
               />
 
-              <input
-                type="date"
+              <DatePicker
                 value={query.endDate}
                 min={query.startDate || undefined}
-                onChange={(event) =>
-                  updateFilter("endDate", event.target.value)
-                }
-                className="rounded-lg border border-slate-200 px-2 py-2 text-xs outline-none focus:border-edw-teal"
+                onChange={(value: string) => updateFilter("endDate", value)}
+                clearable
               />
             </div>
 

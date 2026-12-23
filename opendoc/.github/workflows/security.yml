@@ -1,0 +1,72 @@
+name: Security
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rustsec:
+    name: rustsec
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: cargo-audit@0.22.2
+          fallback: none
+      - name: Check RustSec advisories
+        run: cargo audit --deny warnings
+      - name: Check fuzz RustSec advisories
+        run: cargo audit --file fuzz/Cargo.lock --deny warnings
+
+  dependency-policy:
+    name: dependency-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@a4d3f3f761dcd95cce1b72cb61cb6d1963438177
+        with:
+          tool: cargo-deny@0.20.2
+          fallback: none
+      - name: Check all dependency policies
+        run: cargo deny --locked check
+      - name: Check fuzz dependency policies
+        run: cargo deny --manifest-path fuzz/Cargo.toml --locked check
+
+  docx-package-fuzz:
+    name: docx-package-fuzz
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned nightly Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: nightly-2026-07-20
+      - name: Install cargo-fuzz
+        run: >-
+          cargo +nightly-2026-07-20 install cargo-fuzz
+          --version 0.13.2
+          --locked
+      - name: Prepare disposable seed corpus
+        run: |
+          mkdir -p target/fuzz-corpus/docx_package
+          cp fixtures/generated/*.docx target/fuzz-corpus/docx_package/
+      - name: Run bounded DOCX package campaign
+        run: >-
+          cargo +nightly-2026-07-20 fuzz run docx_package
+          target/fuzz-corpus/docx_package --
+          -max_total_time=60
+          -timeout=5
+          -max_len=1048576
+          -rss_limit_mb=2048
+      - name: Verify fuzz lockfile remains unchanged
+        run: git diff --exit-code -- fuzz/Cargo.lock

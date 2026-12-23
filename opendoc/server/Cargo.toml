@@ -1,0 +1,44 @@
+[package]
+name = "opendoc-relay"
+description = "The optional collaboration relay: it orders chunks and holds no document (ADR-047)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+# A workspace member under `server/`, deliberately not under `crates/`. Nothing in `crates/`
+# may depend on it, and `nothing_under_crates_depends_on_the_relay` fails the build if that
+# ever changes: a mandatory server is the one thing this project's position cannot survive.
+[lib]
+name = "opendoc_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "opendoc-relay"
+path = "src/main.rs"
+
+[dependencies]
+# A real dependency since ADR-060, not a dev one: `Capabilities` is the vocabulary a room's
+# access policy speaks, and it lives beside `Operation` in the edit crate because that is the
+# only place an exhaustive judgement over the op set can be a compile error.
+casual-doc-edit.workspace = true
+casual-doc-transaction.workspace = true
+serde.workspace = true
+# The grant is a JWT (owner decision 2026-10-23, `docs/175` §12 Q6), signed by the host with an
+# asymmetric key so the relay holds only the public half. EdDSA over Ed25519 (RFC 8037): one
+# algorithm, no parameters to negotiate, and no RSA padding or ECDSA nonce to get wrong. Only the
+# relay links these; nothing under `crates/` does, so no embedder's bundle carries them.
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# The journal's guards drive a real relay through real chunks: a durability test that builds its
+# own fake submission proves the test's idea of one, not the engine's.
+casual-doc-model.workspace = true
+
+[lints]
+workspace = true

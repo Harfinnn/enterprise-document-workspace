@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { CustomSelect } from "../../../ui/CustomSelect";
 
 import type {
   ApprovalWorkflow,
@@ -617,73 +618,80 @@ export default function WorkflowFormModal({
 
                     <label className="text-xs font-semibold text-slate-600">
                       Approver Role
-                      <select
+                      <CustomSelect
+                        ariaLabel={`Approver Role Step ${index + 1}`}
                         value={step.approverRoleId}
-                        disabled={saving}
-                        onChange={(event) =>
+                        onChange={(value) =>
                           updateStep(index, {
-                            approverRoleId: event.target.value,
+                            approverRoleId: value,
                           })
                         }
-                        className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none transition focus:border-[#167D8D] focus:ring-4 focus:ring-[#167D8D]/10"
-                      >
-                        <option value="">Pilih role</option>
-
-                        {roles.map((role) => (
-                          <option key={role.id} value={role.id}>
-                            {role.name} ({role.code})
-                          </option>
-                        ))}
-                      </select>
+                        options={roles.map((role) => ({
+                          value: role.id,
+                          label: `${role.name} (${role.code})`,
+                        }))}
+                        placeholder="Pilih role"
+                        searchable
+                        searchPlaceholder="Cari role..."
+                        emptyText="Role tidak ditemukan"
+                        disabled={saving}
+                        className="mt-2"
+                      />
                     </label>
 
                     <label className="text-xs font-semibold text-slate-600">
                       Department Scope
-                      <select
+                      <CustomSelect
+                        ariaLabel={`Department Scope Step ${index + 1}`}
                         value={step.departmentScope}
-                        disabled={saving}
-                        onChange={(event) =>
+                        onChange={(value) =>
                           updateStep(index, {
-                            departmentScope: event.target
-                              .value as WorkflowDepartmentScope,
+                            departmentScope: value,
                             specificDepartmentId: "",
                           })
                         }
-                        className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none transition focus:border-[#167D8D] focus:ring-4 focus:ring-[#167D8D]/10"
-                      >
-                        <option value="DOCUMENT_DEPARTMENT">
-                          Departemen dokumen
-                        </option>
-
-                        <option value="ANY_DEPARTMENT">Semua departemen</option>
-
-                        <option value="SPECIFIC_DEPARTMENT">
-                          Departemen tertentu
-                        </option>
-                      </select>
+                        options={[
+                          {
+                            value: "DOCUMENT_DEPARTMENT",
+                            label: "Departemen dokumen",
+                          },
+                          {
+                            value: "ANY_DEPARTMENT",
+                            label: "Semua departemen",
+                          },
+                          {
+                            value: "SPECIFIC_DEPARTMENT",
+                            label: "Departemen tertentu",
+                          },
+                        ]}
+                        placeholder="Pilih department scope"
+                        disabled={saving}
+                        className="mt-2"
+                      />
                     </label>
 
                     {step.departmentScope === "SPECIFIC_DEPARTMENT" && (
                       <label className="text-xs font-semibold text-slate-600">
                         Departemen Khusus
-                        <select
+                        <CustomSelect
+                          ariaLabel={`Departemen Khusus Step ${index + 1}`}
                           value={step.specificDepartmentId}
-                          disabled={saving}
-                          onChange={(event) =>
+                          onChange={(value) =>
                             updateStep(index, {
-                              specificDepartmentId: event.target.value,
+                              specificDepartmentId: value,
                             })
                           }
-                          className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none transition focus:border-[#167D8D] focus:ring-4 focus:ring-[#167D8D]/10"
-                        >
-                          <option value="">Pilih departemen</option>
-
-                          {departments.map((department) => (
-                            <option key={department.id} value={department.id}>
-                              {department.name} ({department.code})
-                            </option>
-                          ))}
-                        </select>
+                          options={departments.map((department) => ({
+                            value: department.id,
+                            label: `${department.name} (${department.code})`,
+                          }))}
+                          placeholder="Pilih departemen"
+                          searchable
+                          searchPlaceholder="Cari departemen..."
+                          emptyText="Departemen tidak ditemukan"
+                          disabled={saving}
+                          className="mt-2"
+                        />
                       </label>
                     )}
                   </div>

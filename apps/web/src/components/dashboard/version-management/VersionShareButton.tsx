@@ -1,5 +1,6 @@
 import { Share2 } from "lucide-react";
 import type { DashboardUser } from "../dashboard.types";
+import { normalizeRoleCode } from "../role-code";
 import type {
   ManagedVersion,
   VersionManagementDocument,
@@ -10,7 +11,7 @@ export function canShareVersion(
   document: VersionManagementDocument,
   version: ManagedVersion,
 ) {
-  const roles = user.roles.map(({ code }) => code);
+  const roles = user.roles.map(({ code }) => normalizeRoleCode(code));
   if (
     version.isObsolete ||
     document.status === "OBSOLETE" ||
@@ -19,7 +20,7 @@ export function canShareVersion(
     return false;
   if (
     roles.some((role) =>
-      ["IT_SUPERADMIN", "DOCUMENT_CONTROL", "MANAGEMENT"].includes(role),
+      ["SUPERADMIN", "DOCUMENT_CONTROL", "MANAGEMENT"].includes(role),
     )
   )
     return true;
@@ -39,10 +40,10 @@ export function canManageDirectShares(
   user: DashboardUser,
   document: VersionManagementDocument,
 ) {
-  const roles = user.roles.map(({ code }) => code);
+  const roles = user.roles.map(({ code }) => normalizeRoleCode(code));
   if (
     roles.some((role) =>
-      ["IT_SUPERADMIN", "DOCUMENT_CONTROL", "MANAGEMENT"].includes(role),
+      ["SUPERADMIN", "DOCUMENT_CONTROL", "MANAGEMENT"].includes(role),
     )
   )
     return true;
@@ -72,7 +73,7 @@ export function canRevokeAudienceGrant(
 ) {
   return (
     roleCodes.some((code) =>
-      ["IT_SUPERADMIN", "DOCUMENT_CONTROL"].includes(code),
+      ["SUPERADMIN", "DOCUMENT_CONTROL"].includes(normalizeRoleCode(code)),
     ) || grant.sharedByUserId === userId
   );
 }

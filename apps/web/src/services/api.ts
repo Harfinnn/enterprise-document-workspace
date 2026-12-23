@@ -1,7 +1,6 @@
-
 import axios, { type AxiosError, type AxiosRequestConfig } from "axios";
 
-const API_URL =
+export const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
 interface RefreshResponse {
@@ -54,6 +53,13 @@ async function refreshAccessToken(): Promise<string | null> {
 
     sessionStorage.setItem("edw_access_token", data.accessToken);
     sessionStorage.setItem("edw_refresh_token", data.refreshToken);
+
+    // Beri tahu koneksi realtime bahwa access token telah diperbarui.
+    window.dispatchEvent(
+      new CustomEvent("edw:access-token-updated", {
+        detail: { accessToken: data.accessToken },
+      }),
+    );
 
     return data.accessToken;
   } catch {

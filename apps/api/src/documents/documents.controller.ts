@@ -1030,6 +1030,35 @@ export class DocumentsController {
     return this.documentsService.getVersionManagement(id, req.user.id);
   }
 
+  // =====================================================
+  // DEPARTMENT REPORTS - DEPARTMENT HEAD
+  // =====================================================
+
+  @Get('department-reports')
+  @RequirePermissions('department-reports.read')
+  getDepartmentReports(
+    @Req()
+    req: Request & {
+      user: { id: string };
+    },
+  ) {
+    return this.documentsService.getDepartmentReports(req.user.id);
+  }
+
+  @Get('shared-with-me')
+  @RequirePermissions('document.read')
+  getSharedWithMe(
+    @Req() req: Request & { user: { id: string } },
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.documentsService.getSharedWithMe(
+      req.user.id,
+      Number(page) || 1,
+      Number(limit) || 10,
+    );
+  }
+
   @Get(':id')
   @RequirePermissions('document.read')
   findOne(

@@ -1,22 +1,23 @@
 import type { ReactNode } from "react";
 import type { DashboardUser } from "./dashboard.types";
+import { normalizeRoleCode } from "./role-code";
 
 const VERSION_MANAGEMENT_ROLES: readonly string[] = [
   "USER",
-  "IT_SUPERADMIN",
+  "SUPERADMIN",
   "DOCUMENT_CONTROL",
   "DEPARTMENT_HEAD",
   "MANAGEMENT",
 ] as const;
 
 const VERSION_COMPARISON_ROLES: readonly string[] = [
-  "IT_SUPERADMIN",
+  "SUPERADMIN",
   "DOCUMENT_CONTROL",
   "DEPARTMENT_HEAD",
 ] as const;
 
 export function getVersionManagementCapabilities(user: DashboardUser) {
-  const roleCodes = user.roles.map(({ code }) => code);
+  const roleCodes = user.roles.map(({ code }) => normalizeRoleCode(code));
   const canAccess =
     roleCodes.some((code) => VERSION_MANAGEMENT_ROLES.includes(code)) &&
     user.permissions.includes("document.version.read");

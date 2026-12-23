@@ -15,6 +15,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
 import {
   getDepartments,
   createDepartment,
@@ -29,8 +31,16 @@ import type {
 } from "./department-management.types";
 
 import DepartmentFormModal from "./DepartmentFormModal";
+import { normalizeRoleCode } from "../role-code";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 
 const LIMIT = 10;
+
+const departmentStatusOptions: SelectOption<DepartmentStatus>[] = [
+  { value: "ALL", label: "Semua Status" },
+  { value: "ACTIVE", label: "Aktif" },
+  { value: "INACTIVE", label: "Nonaktif" },
+];
 
 function getErrorMessage(error: unknown): string {
   if (typeof error === "object" && error !== null && "response" in error) {
@@ -71,9 +81,11 @@ export default function DepartmentManagement({
   permissions,
 }: DepartmentManagementProps) {
   const canCreateDepartment =
-    roles.includes("IT_SUPERADMIN") && permissions.includes("department.create");
+    roles.map(normalizeRoleCode).includes("SUPERADMIN") &&
+    permissions.includes("department.create");
   const canUpdateDepartment =
-    roles.includes("IT_SUPERADMIN") && permissions.includes("department.update");
+    roles.map(normalizeRoleCode).includes("SUPERADMIN") &&
+    permissions.includes("department.update");
   const [departments, setDepartments] = useState<ManagedDepartment[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -98,7 +110,6 @@ export default function DepartmentManagement({
 
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
 
   const [statusTarget, setStatusTarget] = useState<ManagedDepartment | null>(
     null,
@@ -185,11 +196,6 @@ export default function DepartmentManagement({
     };
   }, [page, debouncedSearch, status]);
 
-  const showSuccess = (message: string) => {
-    setSuccessMessage(message);
-    setTimeout(() => setSuccessMessage(""), 3000);
-  };
-
   const openCreateModal = () => {
     setSelectedDepartment(null);
     setFormError("");
@@ -209,10 +215,10 @@ export default function DepartmentManagement({
     try {
       if (selectedDepartment) {
         await updateDepartment(selectedDepartment.id, payload);
-        showSuccess("Departemen berhasil diperbarui.");
+        toast.success("Departemen berhasil diperbarui.");
       } else {
         await createDepartment(payload);
-        showSuccess("Departemen berhasil ditambahkan.");
+        toast.success("Departemen berhasil ditambahkan.");
       }
 
       setModalOpen(false);
@@ -240,7 +246,7 @@ export default function DepartmentManagement({
 
       await updateDepartmentStatus(statusTarget.id, nextStatus);
 
-      showSuccess(
+      toast.success(
         nextStatus
           ? "Departemen berhasil diaktifkan."
           : "Departemen berhasil dinonaktifkan.",
@@ -280,14 +286,6 @@ export default function DepartmentManagement({
           </button>
         )}
       </div>
-
-      {/* Feedback */}
-      {successMessage && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          <CheckCircle2 size={18} />
-          {successMessage}
-        </div>
-      )}
 
       {pageError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -348,18 +346,17 @@ export default function DepartmentManagement({
               />
             </div>
 
-            <select
+            <CustomSelect
+              ariaLabel="Filter status departemen"
+              placeholder="Semua Status"
+              options={departmentStatusOptions}
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as DepartmentStatus);
+              onChange={(nextValue) => {
+                setStatus(nextValue);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="ACTIVE">Aktif</option>
-              <option value="INACTIVE">Nonaktif</option>
-            </select>
+              className="sm:w-44"
+            />
 
             <button
               onClick={loadDepartments}

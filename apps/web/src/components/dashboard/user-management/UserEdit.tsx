@@ -18,6 +18,8 @@ import {
   updateUserRoles,
 } from "./user-management.service";
 
+import { CustomSelect } from "../../ui/CustomSelect";
+
 import type {
   ManagedUser,
   ManagedRole,
@@ -31,7 +33,12 @@ interface UserEditProps {
   onSuccess: () => void;
 }
 
-export default function UserEdit({ user, permissions, onClose, onSuccess }: UserEditProps) {
+export default function UserEdit({
+  user,
+  permissions,
+  onClose,
+  onSuccess,
+}: UserEditProps) {
   const canUpdateUser = permissions.includes("user.update");
   const canAssignRoles = permissions.includes("user.role.assign");
   const departmentId =
@@ -258,7 +265,10 @@ export default function UserEdit({ user, permissions, onClose, onSuccess }: User
                 </fieldset>
 
                 {/* EMPLOYEE INFORMATION */}
-                <fieldset disabled={!canUpdateUser} className="space-y-4 border-t border-slate-100 pt-5">
+                <fieldset
+                  disabled={!canUpdateUser}
+                  className="space-y-4 border-t border-slate-100 pt-5"
+                >
                   <div>
                     <h3 className="text-sm font-bold text-edw-navy">
                       Organization Information
@@ -291,21 +301,22 @@ export default function UserEdit({ user, permissions, onClose, onSuccess }: User
                         Department
                       </label>
 
-                      <select
+                      <CustomSelect
                         value={selectedDepartment}
-                        onChange={(event) =>
-                          setSelectedDepartment(event.target.value)
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
-                      >
-                        <option value="">No Department</option>
-
-                        {departments.map((department) => (
-                          <option key={department.id} value={department.id}>
-                            {department.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setSelectedDepartment}
+                        placeholder="No Department"
+                        disabled={loading || !canUpdateUser}
+                        options={[
+                          {
+                            value: "",
+                            label: "No Department",
+                          },
+                          ...departments.map((department) => ({
+                            value: department.id,
+                            label: department.name,
+                          })),
+                        ]}
+                      />
                     </div>
                   </div>
                 </fieldset>
@@ -313,51 +324,53 @@ export default function UserEdit({ user, permissions, onClose, onSuccess }: User
                 {/* ROLE MANAGEMENT */}
                 {canAssignRoles && (
                   <section className="space-y-4 border-t border-slate-100 pt-5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-edw-navy">
-                        Access & Permissions
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Tentukan role dan hak akses pengguna.
-                      </p>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold text-edw-navy">
+                          Access & Permissions
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Tentukan role dan hak akses pengguna.
+                        </p>
+                      </div>
+
+                      <ShieldCheck size={20} className="text-edw-teal" />
                     </div>
 
-                    <ShieldCheck size={20} className="text-edw-teal" />
-                  </div>
+                    <div className="space-y-1 rounded-xl border border-slate-200 p-3">
+                      {roles.map((role) => (
+                        <label
+                          key={role.id}
+                          className="flex cursor-pointer items-center gap-3 rounded-lg p-3 transition hover:bg-slate-50"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedRoles.includes(role.id)}
+                            onChange={() => toggleRole(role.id)}
+                            className="h-4 w-4 accent-[#167D8D]"
+                          />
 
-                  <div className="space-y-1 rounded-xl border border-slate-200 p-3">
-                    {roles.map((role) => (
-                      <label
-                        key={role.id}
-                        className="flex cursor-pointer items-center gap-3 rounded-lg p-3 transition hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedRoles.includes(role.id)}
-                          onChange={() => toggleRole(role.id)}
-                          className="h-4 w-4 accent-[#167D8D]"
-                        />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-slate-700">
+                              {role.name}
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              {role.code}
+                            </p>
+                          </div>
+                        </label>
+                      ))}
 
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-slate-700">
-                            {role.name}
-                          </p>
-                          <p className="text-xs text-slate-400">{role.code}</p>
-                        </div>
-                      </label>
-                    ))}
+                      {roles.length === 0 && (
+                        <p className="p-3 text-sm text-slate-400">
+                          Tidak ada role tersedia.
+                        </p>
+                      )}
+                    </div>
 
-                    {roles.length === 0 && (
-                      <p className="p-3 text-sm text-slate-400">
-                        Tidak ada role tersedia.
-                      </p>
-                    )}
-                  </div>
-
-                  <p className="text-xs text-slate-400">
-                    Minimal satu role harus diberikan kepada pengguna.
-                  </p>
+                    <p className="text-xs text-slate-400">
+                      Minimal satu role harus diberikan kepada pengguna.
+                    </p>
                   </section>
                 )}
               </>

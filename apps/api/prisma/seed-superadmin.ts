@@ -3,6 +3,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { AuthorizationStateLockService } from "../src/authorization/services/authorization-state-lock.service.js";
+import { SUPERADMIN_ROLE_CODE_ALIASES } from "../src/auth/role-code.js";
 import * as bcrypt from "bcryptjs";
 
 const connectionString = process.env.DATABASE_URL;
@@ -38,12 +39,16 @@ async function main() {
       );
     }
 
-    const role = await prisma.role.findUnique({
-      where: { code: "IT_SUPERADMIN" },
+    const roles = await prisma.role.findMany({
+      where: { code: { in: [...SUPERADMIN_ROLE_CODE_ALIASES] } },
     });
+    if (roles.length > 1) {
+      throw new Error("Role SUPERADMIN dan alias lama sama-sama ditemukan.");
+    }
+    const role = roles[0];
 
     if (!role) {
-      throw new Error("Role IT_SUPERADMIN tidak ditemukan.");
+      throw new Error("Role SUPERADMIN tidak ditemukan.");
     }
 
     const passwordHash: string = await bcrypt.hash(password, 12);

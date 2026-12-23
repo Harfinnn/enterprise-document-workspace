@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# ONE CONTAINER BY DEFAULT (`docs/162` §1a).
+#
+#   docker compose up                         the editor, alone. No server.
+#   docker compose --profile relay up         the editor and an optional relay.
+#
+# This file declares TWO services and `docker compose up` starts ONE of them.
+# It used to declare four, and the two extra entries were not services at all:
+# `create` and `inspect` are one-shot administrative commands that run and exit,
+# and a compose service that exits immediately is noise in `docker compose ps`
+# and an invitation to `up` it. They are `docker compose run` invocations against
+# the `relay` service now — the same image, the same volume, one entry — and
+# `webapp/tests/deployment_contract.test.mjs` checks those invocations against
+# the binary's real CLI wherever they are published, so moving them out of this
+# file removed clutter rather than coverage.
+#
+# THE EDITOR NEEDS NO RELAY. It is a static, local-first web app: format I/O is
+# in the WebAssembly module, so it opens, edits and writes a DOCX with nothing
+# running behind it. The `relay` service exists for the second deployment — a
+# room several people edit at once — it holds no document, and it is behind a
+# compose PROFILE so that `docker compose up` cannot start it by accident.
+# Delete the `relay` service and the `volumes:` block and this file still works.
+#
+# CONFIGURATION IS COMMAND ARGUMENTS, NOT ENVIRONMENT VARIABLES, and that is a
+# fact about the binary rather than a style choice. `server/src/main.rs` matches
+# on `std::env::args()` and reads no variable at all:
+#
+#     opendoc-relay create  <journal>
+#     opendoc-relay inspect <journal>
+#     opendoc-relay serve   <journal> <addr> <viewer|commenter|suggester|editor|owner>
+#
+# so every knob below is positional, and `webapp/tests/deployment_contract.test.mjs`
+# parses this file and asserts the subcommands, the argument order and the role
+# names still match that source. Env-var configuration is a follow-up recorded in
+# `docs/162` §9, with the exact change it needs; inventing `RELAY_ADDR` here would
+# be documenting an interface that does not exist.
+
+services:
+  # ── The editor ──────────────────────────────────────────────────────────────
+  # The whole product, for one person or for a thousand people editing their own
+  # documents. Static files over HTTP. No profile, because it is not optional:
+  # this one service is what `docker compose up` starts.
+  editor:
+    build:
+      context: .
+      dockerfile: Dockerfile.editor
+    image: opendoc/editor:dev
+    # 8099 on the host because that is the port `webapp/serve.py` uses, so the
+    # URL in the development instructions is the URL here. 8080 inside, because
+    # nginx runs as an unprivileged user and cannot bind 80.
+    ports:
+      - "8099:8080"
+    # Nothing in this container writes to disk: the site is read from the image
+    # and nginx's temporary paths are configured into /tmp
+    # (`deploy/editor-nginx.conf`), which is the tmpfs below. A read-only root
+    # filesystem is therefore free, and it is the strongest statement available
+    # that this deployment stores nothing.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  # ── The optional relay ──────────────────────────────────────────────────────
+  # Behind a profile. `docker compose up` does not start it; only
+  # `docker compose --profile relay up` does.
+  #
+  # IT IS ALSO WHERE THE TWO ADMINISTRATIVE COMMANDS RUN, because they are the
+  # same image with a different argv and there is no second service in them:
+  #
+  #     docker compose run --rm relay create  /var/lib/opendoc-relay/room.journal
+  #     docker compose run --rm relay inspect /var/lib/opendoc-relay/room.journal
+  #
+  # `run` overrides the `command` below, mounts the same journal volume, and
+  # publishes no ports — so neither of them collides with a running room. The
+  # arguments are spelled out because the CLI is positional; `docs/162` §5.2 and
+  # §6.3 are the same two lines with their operational warnings attached.
+  #
+  #   * `create` is a separate subcommand because `docs/152` records that the
+  #     HOST creates the room, not the first client. Run twice it FAILS, because
+  #     `Journal::create` refuses to write over an existing journal — "creating
+  #     over a room's order would destroy the only copy of it".
+  #   * `inspect` replays the journal and reports what it holds; it is the
+  #     verification step for a backup or a restore (`docs/162` §6). STOP THE
+  #     RELAY FIRST, or inspect a COPY: `Journal::open` reopens the file in
+  #     append mode, so two processes holding one journal is two writers on one
+  #     append-only log.
+  relay:
+    profiles:
+      - relay
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+    image: opendoc/relay:dev
+    # The whole command, including the ROLE — the image deliberately ships no
+    # `CMD`, because `serve` refuses to start without a role and "a default would
+    # be a permission nobody chose".
+    #
+    # THE ROLE IS THE ROOM'S CEILING, and this binary verifies no grants, so it
+    # cannot tell two participants apart: every participant in this room gets
+    # exactly this role. `editor` is a room people write in; `viewer` is a
+    # read-only broadcast room; `commenter` is a review link; `suggester` is
+    # suggestion mode; `owner` is what an unauthenticated relay used to be, now
+    # said out loud. Change this line to change the room's policy — and read
+    # `docs/162` §8 before choosing `owner`.
+    command:
+      - serve
+      - /var/lib/opendoc-relay/room.journal
+      - 0.0.0.0:7070
+      - editor
+    ports:
+      - "7070:7070"
+    # The journal is the room's durable log. Losing it loses the room's ordered
+    # history, and `Room::open` refuses to start from an empty one rather than
+    # silently dropping chunks it has already acknowledged — so it is a NAMED
+    # VOLUME, never a container layer. The volume holds the directory, not the
+    # file, because compaction writes a new journal beside the old one and
+    # renames it into place.
+    volumes:
+      - opendoc-relay-journal:/var/lib/opendoc-relay
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  # Named, so `docker compose down` keeps it and only `docker compose down
+  # --volumes` destroys it. That asymmetry is the point: the journal outlives the
+  # containers.
+  opendoc-relay-journal:

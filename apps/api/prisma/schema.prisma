@@ -40,6 +40,11 @@ enum DocumentWorkspaceType {
   DEPARTMENT
 }
 
+enum DocumentSourceOrigin {
+  EDITOR
+  EXTERNAL_UPLOAD
+}
+
 enum ApprovalRequestStatus {
   IN_PROGRESS
   APPROVED
@@ -74,10 +79,83 @@ enum WorkflowDepartmentScope {
   SPECIFIC_DEPARTMENT
 }
 
+enum SignatureWorkingCopyStatus {
+  OPEN
+  LOCKED
+}
+
+enum SignatureSignerQrPlacementState {
+  PENDING
+  PLACED
+  LOCKED
+}
+
 enum SignatureStatus {
   SIGNED
   FAILED
   REVOKED
+}
+
+enum SignatureRequestStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  NEEDS_CORRECTION
+  PENDING_MANAGEMENT_REVIEW
+  APPROVED_FOR_SIGNATURE
+  IN_SIGNATURE
+  COMPLETED
+  REJECTED
+  CANCELLED
+  FINALIZING
+  FINALIZATION_FAILED
+}
+
+enum SignatureSignerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum SignatureProfileStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SignaturePlacementMode {
+  OVERLAY
+  APPENDIX
+}
+
+enum SignatureDocumentArtifactStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum SignatureQrPlacementMode {
+  AUTO
+  APPENDIX
+  MANUAL
+}
+
+enum TransactionalOutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum SignatureCorrectionType {
+  REQUEST_UPDATED
+  DOCUMENT_REPLACED
+  SIGNER_ADDED
+  SIGNER_REMOVED
+  SIGNER_REPLACED
+  RETURNED_TO_REQUESTER
+  MANAGEMENT_CORRECTION_REQUESTED
+  RESTARTED
 }
 
 enum PasswordResetChannel {
@@ -98,10 +176,30 @@ enum RevisionType {
   MINOR
 }
 
+enum NotificationType {
+  DOCUMENT_APPROVAL_REQUEST
+  DOCUMENT_APPROVAL_RESULT
+
+  SIGNATURE_REQUEST_SUBMITTED
+  SIGNATURE_REQUEST_RETURNED
+  SIGNATURE_REQUEST_FORWARDED
+  SIGNATURE_REQUEST_DECISION
+  SIGNATURE_REQUEST_COMPLETED
+  SIGNATURE_REQUEST_CANCELLED
+  SIGNATURE_REQUEST_UPDATED
+}
+
 enum DocumentVersionAudienceScope {
   ALL_USERS
   ROLE_SET
   DEPARTMENT_ROLE_SET
+}
+
+enum SignatureManagementReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REQUEST_CORRECTION
 }
 
 // ==========================================
@@ -152,6 +250,7 @@ model User {
   temporaryWorkingCopies TemporaryWorkingCopy[]
 
   userRoles          UserRole[]
+  notifications      Notification[]
   ownedDocuments     Document[]        @relation("DocumentOwner")
   obsoletedDocuments Document[]        @relation("DocumentObsoletedBy")
   sharedDocuments    Document[]        @relation("DocumentSharedToAll")
@@ -164,11 +263,31 @@ model User {
   documentSharesReceived DocumentShare[] @relation("DocumentShareRecipient")
   documentSharesSent     DocumentShare[] @relation("DocumentShareSender")
 
-  submittedRequests           ApprovalRequest[]            @relation("ApprovalSubmitter")
-  assignedApprovalSteps       ApprovalStepInstance[]       @relation("AssignedApprover")
-  actedApprovalSteps          ApprovalStepInstance[]       @relation("StepActor")
-  approvalActionLogs          ApprovalActionLog[]
-  signatures                  DigitalSignature[]
+  submittedRequests     ApprovalRequest[]      @relation("ApprovalSubmitter")
+  assignedApprovalSteps ApprovalStepInstance[] @relation("AssignedApprover")
+  actedApprovalSteps    ApprovalStepInstance[] @relation("StepActor")
+  approvalActionLogs    ApprovalActionLog[]
+  signatures            DigitalSignature[]
+
+  // Digital Signature
+  signatureProfile           SignatureProfile?
+  submittedSignatureRequests SignatureRequest[]                @relation("SignatureRequestRequester")
+  reviewedSignatureRequests  SignatureRequest[]                @relation("SignatureRequestReviewer")
+  signatureAssignments       SignatureSigner[]                 @relation("SignatureSignerUser")
+  signatureCorrectionLogs    SignatureCorrectionLog[]          @relation("SignatureCorrectionActor")
+  createdSignaturePlacements SignatureRequestSignerPlacement[] @relation("SignaturePlacementCreator")
+
+  createdSignatureWorkingCopyRevisions SignatureWorkingCopyRevision[] @relation("SignatureWorkingCopyRevisionCreator")
+
+  configuredSignatureSignerQrPlacements SignatureSignerQrPlacement[] @relation("SignatureSignerQrPlacementConfigurator")
+
+  // Proposed signatories
+  proposedSignatureRequests SignatureRequestProposedSigner[] @relation("ProposedSignatureUser")
+
+  createdSignatureQrPlacements SignatureRequestQrPlacement[] @relation("SignatureQrPlacementCreator")
+
+  managementReviewRequests SignatureRequest[] @relation("SignatureRequestManagementReviewer")
+
   auditLogs                   AuditLog[]
   refreshTokens               RefreshToken[]
   passwordResetChallenges     PasswordResetChallenge[]
@@ -286,6 +405,7 @@ model Document {
   workingCopies          WorkingCopy[]
   editLock               DocumentEditLock?
   temporaryWorkingCopies TemporaryWorkingCopy[]
+  signatureRequests      SignatureRequest[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -327,10 +447,12 @@ model DocumentVersion {
   minorVersion Int    @default(0)
 
   originalFileName String
-  storageKey       String @unique
+  storageKey       String                @unique
   mimeType         String
   fileSize         BigInt
   checksumSha256   String
+  // Nullable for historical versions whose creation path cannot be proven.
+  sourceOrigin     DocumentSourceOrigin?
 
   documentDate DateTime? @db.Date
   expiredAt    DateTime? @db.Date
@@ -355,14 +477,17 @@ model DocumentVersion {
   document   Document @relation(fields: [documentId], references: [id])
   uploadedBy User     @relation("VersionUploader", fields: [uploadedById], references: [id])
 
+  signatureWorkingCopies SignatureWorkingCopy[] @relation("SignatureWorkingCopySourceVersion")
+
   workingCopies          WorkingCopy[]          @relation("WorkingCopySourceVersion")
   temporaryWorkingCopies TemporaryWorkingCopy[]
 
   approvalRequests          ApprovalRequest[] @relation("ApprovalDocumentVersion")
   publishedApprovalRequests ApprovalRequest[] @relation("ApprovalPublishedVersion")
 
-  shares         DocumentShare[]
-  audienceGrants DocumentVersionAudienceGrant[]
+  shares            DocumentShare[]
+  audienceGrants    DocumentVersionAudienceGrant[]
+  signatureRequests SignatureRequest[]
 
   createdAt DateTime @default(now())
 
@@ -426,6 +551,59 @@ model WorkingCopy {
   @@index([documentId, status])
   @@index([sourceVersionId])
   @@index([createdById, status])
+}
+
+model SignatureWorkingCopy {
+  id                 String @id @default(uuid()) @db.Uuid
+  signatureRequestId String @unique @db.Uuid
+  sourceVersionId    String @db.Uuid
+
+  currentRevision Int     @default(0)
+  currentChecksum String?
+
+  status   SignatureWorkingCopyStatus @default(OPEN)
+  lockedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+
+  sourceVersion DocumentVersion @relation("SignatureWorkingCopySourceVersion", fields: [sourceVersionId], references: [id], onDelete: Restrict)
+
+  revisions SignatureWorkingCopyRevision[]
+
+  @@index([sourceVersionId])
+  @@index([status])
+}
+
+model SignatureWorkingCopyRevision {
+  id                     String @id @default(uuid()) @db.Uuid
+  signatureWorkingCopyId String @db.Uuid
+
+  revision Int
+
+  storageKey     String @unique
+  checksumSha256 String
+  fileName       String
+  mimeType       String
+  fileSize       BigInt
+
+  // Idempotency untuk operasi save revision.
+  // Nullable agar revision historis tetap kompatibel.
+  idempotencyKeyHash   String? @db.VarChar(64)
+  requestPayloadSha256 String? @db.VarChar(64)
+
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  signatureWorkingCopy SignatureWorkingCopy @relation(fields: [signatureWorkingCopyId], references: [id], onDelete: Restrict)
+
+  createdBy User @relation("SignatureWorkingCopyRevisionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([signatureWorkingCopyId, idempotencyKeyHash])
+  @@unique([signatureWorkingCopyId, revision])
+  @@index([createdById, createdAt])
 }
 
 model DocumentEditLock {
@@ -682,6 +860,339 @@ model DigitalSignature {
 }
 
 // ==========================================
+// DIGITAL SIGNATURE REQUEST LIFECYCLE
+// ==========================================
+
+model SignatureProfile {
+  id String @id @default(uuid()) @db.Uuid
+
+  userId String @unique @db.Uuid
+
+  // Private storage key; never expose this value as a public URL.
+  signatureStorageKey          String @unique
+  signatureChecksum            String
+  publicVerificationIdentifier String @unique
+
+  status SignatureProfileStatus @default(ACTIVE)
+
+  confirmedAt DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  signerSnapshots SignatureSigner[]
+
+  @@unique([id, userId])
+  @@index([status])
+}
+
+model SignatureRequest {
+  id String @id @default(uuid()) @db.Uuid
+
+  requestNumber String @unique
+
+  documentId        String  @db.Uuid
+  documentVersionId String  @db.Uuid
+  requesterId       String  @db.Uuid
+  reviewedById      String? @db.Uuid
+
+  // Immutable private copy of the exact document submitted for signing.
+  snapshotStorageKey String @unique
+  snapshotFileName   String
+  snapshotMimeType   String
+  snapshotFileSize   BigInt
+  snapshotChecksum   String
+
+  // Immutable normalized PDF prepared for signature placement workspace.
+  // Private storage key; never expose through API responses.
+  normalizedPdfStorageKey       String?   @unique
+  normalizedPdfChecksumSha256   String?
+  normalizedPdfPageCount        Int?
+  normalizedPdfPages            Json?
+  normalizationConverterName    String?
+  normalizationConverterVersion String?
+  normalizedAt                  DateTime?
+
+  // Source document version at submission time.
+  documentMajorVersion Int
+  documentMinorVersion Int
+
+  status SignatureRequestStatus @default(SUBMITTED)
+
+  requestNote String?
+  reviewNote  String?
+
+  submittedAt DateTime  @default(now())
+  reviewedAt  DateTime?
+  forwardedAt DateTime?
+  completedAt DateTime?
+  cancelledAt DateTime?
+
+  supersedesRequestId String? @unique @db.Uuid
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  documentVersion DocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
+  requester User @relation("SignatureRequestRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+
+  reviewedBy User? @relation("SignatureRequestReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  supersedesRequest SignatureRequest? @relation("SignatureRequestRestart", fields: [supersedesRequestId], references: [id], onDelete: Restrict)
+
+  restartedBy SignatureRequest? @relation("SignatureRequestRestart")
+
+  managementReviewer User? @relation("SignatureRequestManagementReviewer", fields: [managementReviewerId], references: [id], onDelete: Restrict)
+
+  signingWorkingCopy SignatureWorkingCopy?
+
+  signerQrPlacements SignatureSignerQrPlacement[]
+
+  signers          SignatureSigner[]
+  corrections      SignatureCorrectionLog[]
+  proposedSigners  SignatureRequestProposedSigner[]
+  signerPlacements SignatureRequestSignerPlacement[]
+  documentArtifact SignatureDocumentArtifact?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  qrPlacement SignatureRequestQrPlacement?
+
+  managementReviewerId String?   @db.Uuid
+  managementReviewedAt DateTime?
+  managementReviewNote String?
+
+  managementReviewStatus SignatureManagementReviewStatus?
+
+  @@index([requesterId, status])
+  @@index([status, submittedAt])
+  @@index([documentId, createdAt])
+  @@index([documentVersionId])
+  @@index([reviewedById])
+  @@index([supersedesRequestId])
+  @@index([managementReviewerId, managementReviewStatus, status])
+}
+
+model SignatureSigner {
+  id String @id @default(uuid()) @db.Uuid
+
+  signatureRequestId String @db.Uuid
+  signerUserId       String @db.Uuid
+
+  // Profile used at decision time; snapshot fields preserve the actual image.
+  signatureProfileId String? @db.Uuid
+
+  status SignatureSignerStatus @default(PENDING)
+
+  signatureSnapshotStorageKey String? @unique
+  signatureSnapshotChecksum   String?
+
+  decisionNote String?
+  actedAt      DateTime?
+  stepOrder    Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+
+  signer User @relation("SignatureSignerUser", fields: [signerUserId], references: [id], onDelete: Restrict)
+
+  signatureProfile SignatureProfile? @relation(fields: [signatureProfileId, signerUserId], references: [id, userId], onDelete: Restrict)
+
+  verification SignatureVerification?
+  placement    SignatureRequestSignerPlacement?
+  qrPlacement  SignatureSignerQrPlacement?
+
+  @@unique([signatureRequestId, signerUserId])
+  @@unique([signatureRequestId, stepOrder])
+  @@unique([signatureRequestId, id])
+  @@index([signerUserId, status])
+  @@index([signatureRequestId, status])
+  @@index([signatureProfileId])
+}
+
+model SignatureSignerQrPlacement {
+  id                 String @id @default(uuid()) @db.Uuid
+  signatureRequestId String @db.Uuid
+  signatureSignerId  String @db.Uuid
+
+  // Snapshot identitas verifikasi QR milik signer.
+  profileVerificationIdentifier String
+
+  // ID floating object yang diverifikasi pada DOCX.
+  floatingObjectId String
+
+  state SignatureSignerQrPlacementState @default(PENDING)
+
+  // Revision dan checksum DOCX ketika QR dinyatakan valid.
+  placedAtRevision Int?
+  placedAtChecksum String?
+
+  configuredById String @db.Uuid
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  placedAt  DateTime?
+  lockedAt  DateTime?
+
+  signatureSigner SignatureSigner @relation(fields: [signatureRequestId, signatureSignerId], references: [signatureRequestId, id], onDelete: Restrict)
+
+  configuredBy     User             @relation("SignatureSignerQrPlacementConfigurator", fields: [configuredById], references: [id], onDelete: Restrict)
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id])
+
+  @@unique([signatureRequestId, signatureSignerId])
+  @@unique([signatureRequestId, floatingObjectId])
+  @@index([signatureRequestId, state])
+  @@index([configuredById, createdAt])
+}
+
+model SignatureRequestSignerPlacement {
+  id String @id @default(uuid()) @db.Uuid
+
+  signatureRequestId String                 @db.Uuid
+  signatureSignerId  String                 @db.Uuid
+  placementMode      SignaturePlacementMode
+  visualOrder        Int
+
+  // Zero-based page index and points from the bottom-left of the PDF page.
+  // These values are null for APPENDIX placements.
+  pageIndex    Int?
+  x            Decimal? @db.Decimal(12, 4)
+  y            Decimal? @db.Decimal(12, 4)
+  width        Decimal? @db.Decimal(12, 4)
+  height       Decimal? @db.Decimal(12, 4)
+  pageWidth    Decimal? @db.Decimal(12, 4)
+  pageHeight   Decimal? @db.Decimal(12, 4)
+  pageRotation Int?
+  cropBox      Json?
+
+  sourceSnapshotChecksum String
+  coordinateVersion      Int      @default(1)
+  createdById            String   @db.Uuid
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+  signatureSigner  SignatureSigner  @relation(fields: [signatureRequestId, signatureSignerId], references: [signatureRequestId, id], onDelete: Restrict)
+  createdBy        User             @relation("SignaturePlacementCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([signatureRequestId, signatureSignerId])
+  @@unique([signatureRequestId, visualOrder])
+  @@index([signatureRequestId, placementMode])
+  @@index([createdById, createdAt])
+}
+
+model SignatureDocumentArtifact {
+  id String @id @default(uuid()) @db.Uuid
+
+  // Phase-one canonical artifact: one final PDF per signature request.
+  // The migration trigger keeps READY artifact metadata immutable; only
+  // revokedAt and updatedAt remain mutable for administrative revocation.
+  signatureRequestId String                          @unique @db.Uuid
+  status             SignatureDocumentArtifactStatus @default(QUEUED)
+  idempotencyKey     String                          @unique
+
+  sourceChecksumSha256        String
+  normalizedPdfStorageKey     String? @unique
+  normalizedPdfChecksumSha256 String?
+  signerManifest              Json
+  placementManifest           Json
+
+  // Private storage key; do not expose it from public APIs.
+  storageKey                   String? @unique
+  fileName                     String?
+  mimeType                     String?
+  fileSize                     BigInt?
+  pageCount                    Int?
+  finalChecksumSha256          String?
+  publicVerificationIdentifier String  @unique
+  finalizerVersion             String?
+
+  attemptCount  Int       @default(0)
+  lastAttemptAt DateTime?
+  leaseUntil    DateTime?
+  leaseToken    String?   @unique @db.Uuid
+  lastErrorCode String?
+  readyAt       DateTime?
+  revokedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+
+  @@index([status, leaseUntil])
+  @@index([status, lastAttemptAt])
+  @@index([revokedAt])
+}
+
+model TransactionalOutboxEvent {
+  id String @id @default(uuid()) @db.Uuid
+
+  eventType      String
+  aggregateId    String                    @db.Uuid
+  payload        Json
+  status         TransactionalOutboxStatus @default(PENDING)
+  attemptCount   Int                       @default(0)
+  availableAt    DateTime                  @default(now())
+  lockedAt       DateTime?
+  lockToken      String?                   @db.Uuid
+  processedAt    DateTime?
+  lastError      String?
+  idempotencyKey String                    @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, availableAt, createdAt])
+  @@index([status, lockedAt])
+  @@index([eventType, aggregateId, status])
+}
+
+model SignatureCorrectionLog {
+  id String @id @default(uuid()) @db.Uuid
+
+  signatureRequestId String @db.Uuid
+  actorUserId        String @db.Uuid
+
+  correctionType SignatureCorrectionType
+
+  reason     String
+  beforeData Json?
+  afterData  Json?
+
+  createdAt DateTime @default(now())
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+
+  actor User @relation("SignatureCorrectionActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([signatureRequestId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([correctionType])
+}
+
+model SignatureVerification {
+  id String @id @default(uuid()) @db.Uuid
+
+  signatureSignerId String @unique @db.Uuid
+
+  // Store only the hash of the random public verification token.
+  tokenHash    String @unique
+  qrStorageKey String @unique
+
+  issuedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  signatureSigner SignatureSigner @relation(fields: [signatureSignerId], references: [id], onDelete: Restrict)
+
+  @@index([issuedAt])
+}
+
+// ==========================================
 // AUDIT LOG
 // ==========================================
 
@@ -705,6 +1216,21 @@ model AuditLog {
   @@index([actorUserId])
   @@index([entityType, entityId])
   @@index([createdAt])
+}
+
+model SystemSetting {
+  id          String  @id @default(uuid()) @db.Uuid
+  key         String  @unique
+  category    String
+  value       Json
+  description String?
+  isSensitive Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@map("system_settings")
 }
 
 model RefreshToken {
@@ -840,4 +1366,70 @@ model AccountActivationChallenge {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  recipientId String           @db.Uuid
+  type        NotificationType
+
+  title   String
+  message String
+  data    Json?
+
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  recipient User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, createdAt])
+  @@index([recipientId, readAt])
+}
+
+model SignatureRequestProposedSigner {
+  id                 String   @id @default(uuid()) @db.Uuid
+  signatureRequestId String   @db.Uuid
+  signerUserId       String   @db.Uuid
+  stepOrder          Int
+  createdAt          DateTime @default(now())
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+  signer           User             @relation("ProposedSignatureUser", fields: [signerUserId], references: [id], onDelete: Restrict)
+
+  @@unique([signatureRequestId, signerUserId])
+  @@unique([signatureRequestId, stepOrder])
+  @@index([signerUserId])
+}
+
+model SignatureRequestQrPlacement {
+  id String @id @default(uuid()) @db.Uuid
+
+  signatureRequestId String                   @unique @db.Uuid
+  placementMode      SignatureQrPlacementMode @default(APPENDIX)
+
+  // Zero-based page index; coordinates use PDF points
+  // from the bottom-left of the page.
+  pageIndex Int?
+  x         Decimal? @db.Decimal(12, 4)
+  y         Decimal? @db.Decimal(12, 4)
+  width     Decimal? @db.Decimal(12, 4)
+  height    Decimal? @db.Decimal(12, 4)
+
+  pageWidth    Decimal? @db.Decimal(12, 4)
+  pageHeight   Decimal? @db.Decimal(12, 4)
+  pageRotation Int?
+  cropBox      Json?
+
+  sourceSnapshotChecksum String
+  coordinateVersion      Int    @default(1)
+
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  signatureRequest SignatureRequest @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+
+  createdBy User @relation("SignatureQrPlacementCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([createdById, createdAt])
 }

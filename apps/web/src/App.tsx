@@ -21,7 +21,11 @@ import {
   LoaderCircle,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
 import DashboardLayout from "./components/DashboardLayout";
+import PublicSignatureVerificationPage from "./components/public/PublicSignatureVerification";
+import PublicDocumentVerificationPage from "./components/public/PublicDocumentVerification";
 import {
   apiFetch,
   installAxiosSessionRefreshInterceptor,
@@ -117,6 +121,25 @@ function isValidProfile(user: unknown): user is LoginResponse["user"] {
 }
 
 function App() {
+  const publicVerificationPrefix = "/public/signature-verification";
+  const isPublicVerificationRoute =
+    window.location.pathname === publicVerificationPrefix ||
+    window.location.pathname.startsWith(`${publicVerificationPrefix}/`);
+  const publicVerificationIdentifier = isPublicVerificationRoute
+    ? window.location.pathname
+        .slice(publicVerificationPrefix.length)
+        .replace(/^\/+|\/+$/g, "") || "invalid"
+    : "";
+  const publicDocumentVerificationPrefix = "/public/document-verification";
+  const isPublicDocumentVerificationRoute =
+    window.location.pathname === publicDocumentVerificationPrefix ||
+    window.location.pathname.startsWith(`${publicDocumentVerificationPrefix}/`);
+  const publicDocumentVerificationIdentifier = isPublicDocumentVerificationRoute
+    ? window.location.pathname
+        .slice(publicDocumentVerificationPrefix.length)
+        .replace(/^\/+|\/+$/g, "") || "invalid"
+    : "";
+
   const [email, setEmail] = useState(
     localStorage.getItem("edw_remembered_email") || "",
   );
@@ -127,7 +150,6 @@ function App() {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // REGISTER
   const [registerMode, setRegisterMode] = useState(false);
@@ -230,7 +252,6 @@ function App() {
       setIsAuthSyncing(false);
       setProfileSyncError("");
       setPassword("");
-      setSuccess("");
       setError("Sesi Anda telah berakhir. Silakan login kembali.");
     };
 
@@ -354,7 +375,7 @@ function App() {
   }, [consumeProfileResponse]);
 
   useEffect(() => {
-    if (activationMode || resetMode) return;
+    if (activationMode || resetMode || isPublicVerificationRoute || isPublicDocumentVerificationRoute) return;
 
     let isMounted = true;
 
@@ -393,7 +414,7 @@ function App() {
     return () => {
       isMounted = false;
     };
-  }, [activationMode, resetMode, consumeProfileResponse]);
+  }, [activationMode, resetMode, isPublicVerificationRoute, isPublicDocumentVerificationRoute, consumeProfileResponse]);
 
   useEffect(() => {
     if (resendCountdown <= 0) return;
@@ -409,7 +430,6 @@ function App() {
     event.preventDefault();
 
     setError("");
-    setSuccess("");
 
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -465,7 +485,7 @@ function App() {
         }
       }
 
-      setSuccess(`Selamat datang, ${data.user.fullName}. Login berhasil.`);
+      toast.success(`Selamat datang, ${data.user.fullName}. Login berhasil.`);
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const status = err.response?.status;
@@ -678,7 +698,6 @@ function App() {
       setPassword("");
       setIsAuthSyncing(false);
       setProfileSyncError("");
-      setSuccess("");
       setError("");
     }
   };
@@ -963,7 +982,7 @@ function App() {
 
         if (status === 400 || status === 401) {
           setActivationError(
-            "Token aktivasi tidak valid, sudah digunakan, atau telah kedaluwarsa. Hubungi administrator IT untuk meminta link aktivasi baru.",
+            "Token aktivasi tidak valid, sudah digunakan, atau telah kedaluwarsa. Hubungi administrator untuk meminta link aktivasi baru.",
           );
         } else if (status === 429) {
           setActivationError(
@@ -984,6 +1003,16 @@ function App() {
       setActivationLoading(false);
     }
   };
+
+  if (isPublicDocumentVerificationRoute) {
+    return <PublicDocumentVerificationPage identifier={publicDocumentVerificationIdentifier} />;
+  }
+
+  if (isPublicVerificationRoute) {
+    return (
+      <PublicSignatureVerificationPage identifier={publicVerificationIdentifier} />
+    );
+  }
 
   if (
     dashboardUser &&
@@ -1271,7 +1300,7 @@ function App() {
 
                   <p className="mt-2 text-sm leading-6 text-red-600">
                     Token aktivasi tidak ditemukan. Silakan hubungi
-                    administrator IT untuk meminta link aktivasi baru.
+                    administrator untuk meminta link aktivasi baru.
                   </p>
 
                   <button
@@ -1477,7 +1506,7 @@ function App() {
                       window.history.replaceState({}, "", "/");
                       setResetMode(false);
                       setForgotMode(false);
-                      setSuccess(
+                      toast.success(
                         "Password berhasil diperbarui. Silakan login.",
                       );
                     }}
@@ -2035,12 +2064,12 @@ function App() {
                     <div className="flex items-center gap-2 text-edw-teal">
                       <ShieldCheck size={18} />
                       <p className="text-sm font-semibold">
-                        IT Approval Required
+                        Super Admin Approval Required
                       </p>
                     </div>
 
                     <p className="mt-2 text-xs leading-5 text-slate-600">
-                      Permohonan registrasi akan ditinjau oleh administrator IT.
+                      Permohonan registrasi akan ditinjau oleh administrator.
                       Department dan role akan ditentukan oleh administrator
                       saat persetujuan.
                     </p>
@@ -2111,20 +2140,6 @@ function App() {
                 >
                   <AlertCircle size={19} className="mt-0.5 shrink-0" />
                   <p>{error}</p>
-                </div>
-              )}
-
-              {/* SUCCESS MESSAGE */}
-              {success && (
-                <div
-                  role="status"
-                  className="mb-5 flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800"
-                >
-                  <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
-                  <div>
-                    <p className="font-semibold">Autentikasi berhasil</p>
-                    <p className="mt-1">{success}</p>
-                  </div>
                 </div>
               )}
 

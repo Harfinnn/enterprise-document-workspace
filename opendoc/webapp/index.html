@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="site.index.opendocOnlyofficeDocsAlternative">OpenDoc — embeddable, open-source ONLYOFFICE Docs alternative</title>
+    <meta
+      name="description"
+      content="OpenDoc is an Apache-2.0 alternative to ONLYOFFICE Docs: an embeddable, local-first Word editor on a Rust and WebAssembly engine, with experimental co-editing."
+    />
+    <meta
+      name="keywords"
+      content="Rust DOCX engine, WebAssembly document editor, DOCX SDK, OOXML parser, embeddable document editor, headless DOCX renderer, deterministic layout"
+    />
+    <meta name="author" content="CasualOffice" />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <meta name="theme-color" content="#fbfaf8" />
+    <link rel="icon" href="./opendoc-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <link rel="canonical" href="https://opendoc.casualoffice.org/" />
+    <link rel="stylesheet" href="./src/fonts.css" />
+    <script src="./src/analytics.js"></script>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpenDoc" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="OpenDoc — an open alternative to ONLYOFFICE Docs" />
+    <meta
+      property="og:description"
+      content="Apache-2.0, embeddable and local-first: a Word editor and Rust document engine that opens, edits and saves .docx in the browser with no server, plus experimental real-time co-editing."
+    />
+    <meta property="og:url" content="https://opendoc.casualoffice.org/" />
+    <meta property="og:image" content="https://opendoc.casualoffice.org/social/opendoc.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="OpenDoc: An open alternative to ONLYOFFICE Docs. Word documents edited in the browser on a Rust engine, with experimental real-time co-editing." />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="OpenDoc — an open alternative to ONLYOFFICE Docs" />
+    <meta
+      name="twitter:description"
+      content="An Apache-2.0, embeddable, local-first Word editor on a Rust and WebAssembly engine — an open alternative to ONLYOFFICE Docs."
+    />
+    <meta name="twitter:image" content="https://opendoc.casualoffice.org/social/opendoc.png" />
+    <meta name="twitter:image:alt" content="OpenDoc: An open alternative to ONLYOFFICE Docs. Word documents edited in the browser on a Rust engine, with experimental real-time co-editing." />
+
+    <link rel="stylesheet" href="./src/marketing.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://opendoc.casualoffice.org/#website",
+            "name": "OpenDoc",
+            "url": "https://opendoc.casualoffice.org/",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://opendoc.casualoffice.org/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://opendoc.casualoffice.org/#organization",
+            "name": "CasualOffice",
+            "url": "https://github.com/CasualOffice"
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "@id": "https://opendoc.casualoffice.org/#software",
+            "name": "OpenDoc",
+            "description": "An open-source Rust document runtime for deterministic DOCX import, editing, layout, rendering, and export.",
+            "codeRepository": "https://github.com/CasualOffice/opendoc",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "programmingLanguage": ["Rust", "JavaScript", "WebAssembly"],
+            "runtimePlatform": ["Native", "WebAssembly", "Headless"],
+            "url": "https://opendoc.casualoffice.org/",
+            "author": { "@id": "https://opendoc.casualoffice.org/#organization" }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://opendoc.casualoffice.org/#webpage",
+            "url": "https://opendoc.casualoffice.org/",
+            "name": "OpenDoc — embeddable, open-source ONLYOFFICE Docs alternative",
+            "description": "OpenDoc is an Apache-2.0 alternative to ONLYOFFICE Docs: an embeddable, local-first Word editor on a Rust and WebAssembly engine, with experimental co-editing.",
+            "inLanguage": "en",
+            "isPartOf": { "@id": "https://opendoc.casualoffice.org/#website" },
+            "about": { "@id": "https://opendoc.casualoffice.org/#software" },
+            "license": "https://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://opendoc.casualoffice.org/#editor",
+            "name": "OpenDoc Editor",
+            "url": "https://opendoc.casualoffice.org/editor.html",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Any modern browser",
+            "browserRequirements": "JavaScript and WebAssembly",
+            "description": "A client-side DOCX editor powered by the OpenDoc Rust and WebAssembly runtime.",
+            "image": "https://opendoc.casualoffice.org/social/editor.png",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "author": { "@id": "https://opendoc.casualoffice.org/#organization" },
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="./" aria-label="OpenDoc home" data-i18n-label="site.header.opendocHome">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Open<span class="brand-d">D</span>oc</span>
+          <span class="brand-badge" data-i18n="site.header.preRelease">Pre-release</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation" data-i18n-label="site.header.primaryNavigation">
+          <a href="./" data-nav="overview" aria-current="page" data-i18n="site.header.overview">Overview</a>
+          <a href="./editor.html" data-nav="editor" data-i18n="site.header.editor">Editor</a>
+          <a href="./playground.html" data-nav="playground" data-i18n="site.header.playground">Playground</a>
+          <a href="./embedding.html" data-nav="embedding" data-i18n="site.header.embedding">Embedding</a>
+          <a href="./sdk.html" data-nav="sdk" data-i18n="site.header.sdk">SDK</a>
+          <a href="./docs.html" data-nav="docs" data-i18n="site.header.docs">Docs</a>
+          <a href="./fidelity.html" data-nav="fidelity" data-i18n="site.header.fidelity">Fidelity</a>
+        </nav>
+        <div class="site-header-actions">
+          <!-- The language control. The markup carries only the automatic entry —
+               the one option with words in it, so the one that goes through the seam
+               like every other label here. The nineteen languages are appended by
+               `site_locale.mjs` from `locales.mjs`, because an endonym is a proper
+               noun that must never be translated and so does not belong in a
+               catalogue at all. The control stays `hidden` until that script has
+               run: a picker offering one choice is a dead control (docs/99 §10), and
+               a site whose scripts did not run is English with nothing to choose. -->
+          <label class="site-lang" hidden>
+            <span class="site-lang-icon ms" aria-hidden="true">language</span>
+            <select id="siteLanguage" aria-label="Language" data-i18n-label="site.header.language">
+              <option value="" data-i18n="site.header.languageAutomatic">Automatic</option>
+            </select>
+          </label>
+          <a class="header-link" href="https://github.com/CasualOffice/opendoc" data-i18n="site.header.github">GitHub</a>
+          <a class="header-cta" href="./editor.html" data-i18n="site.header.openEditor">Open the editor</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="home">
+      <!-- Hero -->
+      <section class="home-hero">
+        <div class="home-hero-glow" aria-hidden="true"></div>
+        <div class="wrap">
+          <div class="home-hero-copy" data-reveal>
+            <p class="home-eyebrow">
+              <span class="home-dot" aria-hidden="true"></span>
+              <span data-i18n="site.index.heroEyebrow">Apache-2.0&nbsp;· Embeddable&nbsp;· Local-first</span>
+            </p>
+            <h1 data-i18n="site.index.heroTitle">The open-source document engine <em class="home-serif" data-i18n="site.index.heroTitleEm">for your product.</em></h1>
+            <p class="home-lede" data-i18n="site.index.heroLede">
+              Word-grade editing, PDF import and AI agents in one Apache-2.0 engine that
+              runs in the browser with no server. The ONLYOFFICE alternative you can embed,
+              brand and ship without a licence gate.
+            </p>
+            <div class="home-cta-row">
+              <a class="btn btn--accent" href="./editor.html?demo=1" data-i18n="site.index.tryLiveEditor">
+                Try the live editor <span class="site-arrow" aria-hidden="true">→</span>
+              </a>
+              <a class="btn btn--outline" href="#developers" data-i18n="site.index.seeHowWorks">See how it works</a>
+            </div>
+            <ul class="home-checks" aria-label="Project facts" data-i18n-label="site.index.projectFacts">
+              <li><span class="home-check" aria-hidden="true">✓</span><span data-i18n="site.index.factLicence">Apache-2.0, no licence gate</span></li>
+              <li><span class="home-check" aria-hidden="true">✓</span><span data-i18n="site.index.factNoServer">No server needed to open or edit</span></li>
+              <li><span class="home-check" aria-hidden="true">✓</span><span data-i18n="site.index.factAgents">Ready for AI agents over MCP</span></li>
+            </ul>
+          </div>
+
+          <!-- The embed is a STATIC poster until clicked: booting the WASM editor on
+               page load would spend ~100 MB of a marketing tab's memory before anyone
+               asked for it (tests/e2e/memory-budget.spec.mjs). The poster is drawn in
+               the real editor's chrome so it reads as the product, and it says it is a
+               preview rather than claiming to be the live application.
+
+               It animates: a sentence is typed, a second participant's caret and
+               selection arrive (labelled the way the editor labels them — by
+               participant number, docs/169 §Presence), a comment is pinned and the
+               page paginates. Every animated part has its FINAL state as its base
+               style, and the motion only runs under `.js-motion` (src/site_motion.mjs),
+               so a reader with scripts off or reduced motion sees the finished page. -->
+          <div class="home-embed" id="homeEmbed" data-motion aria-label="OpenDoc editor preview" data-i18n-label="site.index.opendocEditorPreview">
+            <div class="home-embed-chrome">
+              <span class="home-embed-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="home-embed-url"><span data-i18n="site.index.editorHtmlDemo1">editor.html?demo=1</span></span>
+              <a class="home-embed-full" href="./editor.html?demo=1" data-i18n="site.index.openFullScreen">Open full screen <span class="site-arrow" aria-hidden="true">↗</span></a>
+            </div>
+
+            <div class="home-embed-stage">
+              <div class="home-embed-poster home-embed-poster--shot" aria-hidden="true">
+                <!-- A real capture of editor.html?demo=1 (docs/assets/site-editor.webp),
+                     not a drawing: the product sells itself. Static until Run is
+                     pressed, so no editor boots on page load. -->
+                <img src="./assets/site-editor.webp" width="1920" height="1200" alt="" decoding="async" fetchpriority="high" />
+              </div>
+              <div class="home-embed-scrim" aria-hidden="true"></div>
+              <button type="button" class="home-embed-run" aria-pressed="false">
+                <span class="tri" aria-hidden="true">▶</span> <span data-i18n="site.index.runLiveEditor">Run the live editor</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Formats: what the engine opens and saves, from casual-doc-io's registry
+           (docs/18's generated support-formats region). -->
+      <section class="home-formats" aria-labelledby="formatsTitle">
+        <div class="wrap">
+          <p class="home-formats-title" id="formatsTitle" data-i18n="site.index.formatsTitle">Opens and saves</p>
+          <ul class="home-formats-list">
+            <li data-i18n="site.index.fmtDocx">DOCX</li><li data-i18n="site.index.fmtOdt">ODT</li><li data-i18n="site.index.fmtRtf">RTF</li><li data-i18n="site.index.fmtPdf">PDF</li><li data-i18n="site.index.fmtTxt">TXT</li><li data-i18n="site.index.fmtHtml">HTML</li><li data-i18n="site.index.fmtMarkdown">Markdown</li>
+          </ul>
+          <p class="home-formats-note" data-i18n="site.index.formatsNote">RTF opens; PDF opens as an editable document; HTML and Markdown are export formats.</p>
+        </div>
+      </section>
+
+      <!-- Why switch. Each card states a verified difference (docs/153, the
+           ONLYOFFICE source facts in docs/105 §4), never a benchmark we have not run. -->
+      <section class="home-section" id="switch">
+        <div class="wrap">
+          <div class="home-head" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.switchKicker">Why teams switch</span>
+            <div>
+              <h2 data-i18n="site.index.switchTitle">Everything an office editor does. None of the lock-in.</h2>
+            </div>
+          </div>
+          <div class="home-cards home-cards--switch" data-reveal-group>
+            <article class="home-card" data-reveal>
+              <span class="home-vs" data-i18n="site.index.vsOnlyoffice">vs ONLYOFFICE Docs</span>
+              <h3 data-i18n="site.index.vsOnlyofficeTitle">Apache-2.0, not AGPL</h3>
+              <p data-i18n="site.index.vsOnlyofficeBody">Embed it in a closed product, rebrand it and change any part of the interface. No document server to run, and no licence to unlock customisation.</p>
+            </article>
+            <article class="home-card" data-reveal>
+              <span class="home-vs" data-i18n="site.index.vsCloud">vs Google Docs and Microsoft 365</span>
+              <h3 data-i18n="site.index.vsCloudTitle">Your documents stay yours</h3>
+              <p data-i18n="site.index.vsCloudBody">Opens, edits and saves on the device. No account, no upload, works offline, and collaboration only when your host connects a relay.</p>
+            </article>
+            <article class="home-card" data-reveal>
+              <span class="home-vs" data-i18n="site.index.vsSdk">vs paid document SDKs</span>
+              <h3 data-i18n="site.index.vsSdkTitle">Layout and loss reports, open source</h3>
+              <p data-i18n="site.index.vsSdkBody">Its own pagination engine, real-text PDF and page images, and a report of anything a round trip could not keep. Without a per-seat licence.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Rail -->
+      <!-- What the engine draws TODAY, one chip per fidelity.js family that
+           renders, with its grade — site_claims.test.mjs re-derives every chip from
+           src/fidelity.js, so the strip cannot quietly list a family graded "none". -->
+      <section class="home-rail" aria-labelledby="railTitle">
+        <div class="wrap home-rail-head">
+          <h2 class="home-rail-title" id="railTitle" data-i18n="site.index.railTitle">What the engine draws today</h2>
+          <span class="home-rail-key"><i class="is-full" aria-hidden="true"></i><span data-i18n="site.index.railFull">full</span><i class="is-partial" aria-hidden="true"></i><span data-i18n="site.index.railPartial">partial</span><a href="./fidelity.html" data-i18n="site.index.railAll">Every grade <span class="site-arrow" aria-hidden="true">→</span></a></span>
+        </div>
+        <div class="home-marquee" data-motion>
+          <ul class="home-marquee-track">
+            <li class="is-full" data-render-family="Paragraphs &amp; text" data-i18n="site.index.paragraphsAmpText">Paragraphs &amp; text</li>
+            <li class="is-full" data-render-family="Headers &amp; footers" data-i18n="site.index.chipHeadersFooters">Headers &amp; footers</li>
+            <li class="is-partial" data-render-family="Tables" data-i18n="site.index.tables">Tables</li>
+            <li class="is-full" data-render-family="Lists &amp; numbering" data-i18n="site.index.chipLists">Lists &amp; numbering</li>
+            <li class="is-partial" data-render-family="Tracked changes" data-i18n="site.index.trackedChanges">Tracked changes</li>
+            <li class="is-partial" data-render-family="Comments" data-i18n="site.index.chipComments">Comments</li>
+            <li class="is-partial" data-render-family="Footnotes &amp; endnotes" data-i18n="site.index.chipNotes">Footnotes &amp; endnotes</li>
+            <li class="is-partial" data-render-family="Sections, columns &amp; page setup" data-i18n="site.index.chipSections">Sections, columns &amp; page setup</li>
+            <li class="is-partial" data-render-family="Math (OMML)" data-i18n="site.index.chipMath">Math (OMML)</li>
+            <li class="is-partial" data-render-family="Charts" data-i18n="site.index.chipCharts">Charts</li>
+            <li class="is-full" data-render-family="Bookmarks &amp; hyperlinks" data-i18n="site.index.chipLinks">Bookmarks &amp; hyperlinks</li>
+            <li class="is-full" data-render-family="Fonts, fallback &amp; color glyphs" data-i18n="site.index.chipFonts">Fonts, fallback &amp; color glyphs</li>
+            <li class="is-partial" data-render-family="Bidi, RTL &amp; CJK grid" data-i18n="site.index.chipBidi">Bidi, RTL &amp; CJK grid</li>
+            <li class="is-full" data-render-family="Drop caps" data-i18n="site.index.chipDropCaps">Drop caps</li>
+          </ul>
+          <!-- The loop's second copy. Hidden from assistive technology so the list is
+               read once, and it holds nothing focusable. -->
+          <ul class="home-marquee-track home-marquee-track--copy" aria-hidden="true">
+            <li class="is-full" data-i18n="site.index.paragraphsAmpText">Paragraphs &amp; text</li>
+            <li class="is-full" data-i18n="site.index.chipHeadersFooters">Headers &amp; footers</li>
+            <li class="is-partial" data-i18n="site.index.tables">Tables</li>
+            <li class="is-full" data-i18n="site.index.chipLists">Lists &amp; numbering</li>
+            <li class="is-partial" data-i18n="site.index.trackedChanges">Tracked changes</li>
+            <li class="is-partial" data-i18n="site.index.chipComments">Comments</li>
+            <li class="is-partial" data-i18n="site.index.chipNotes">Footnotes &amp; endnotes</li>
+            <li class="is-partial" data-i18n="site.index.chipSections">Sections, columns &amp; page setup</li>
+            <li class="is-partial" data-i18n="site.index.chipMath">Math (OMML)</li>
+            <li class="is-partial" data-i18n="site.index.chipCharts">Charts</li>
+            <li class="is-full" data-i18n="site.index.chipLinks">Bookmarks &amp; hyperlinks</li>
+            <li class="is-full" data-i18n="site.index.chipFonts">Fonts, fallback &amp; color glyphs</li>
+            <li class="is-partial" data-i18n="site.index.chipBidi">Bidi, RTL &amp; CJK grid</li>
+            <li class="is-full" data-i18n="site.index.chipDropCaps">Drop caps</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Why -->
+      <section class="home-section home-section--alt" id="why">
+        <div class="wrap">
+          <div class="home-head" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.whyOpendoc">Why OpenDoc</span>
+            <div>
+              <h2 data-i18n="site.index.documentRuntimeNotWeb">A document runtime, not a web-editor wrapper.</h2>
+              <p data-i18n="site.index.documentItselfSourceTruth">
+                The document itself is the source of truth. The canvas is a rendering
+                surface; UI, storage, authentication, and network policy stay yours.
+              </p>
+            </div>
+          </div>
+          <div class="home-cards" data-reveal-group>
+            <article class="home-card" data-reveal>
+              <div class="home-card-art" aria-hidden="true">
+                <svg viewBox="0 0 160 72" class="art-tree">
+                  <rect x="6" y="26" width="30" height="20" rx="4" class="art-node art-node--ink" />
+                  <path d="M36 36 H58 M58 14 V58 M58 14 H74 M58 36 H74 M58 58 H74" class="art-wire" />
+                  <rect x="74" y="6" width="44" height="16" rx="4" class="art-node" />
+                  <rect x="74" y="28" width="44" height="16" rx="4" class="art-node art-node--accent" />
+                  <rect x="74" y="50" width="44" height="16" rx="4" class="art-node" />
+                  <path d="M118 36 H132 M132 30 V42 M132 30 H140 M132 42 H140" class="art-wire" />
+                  <circle cx="146" cy="30" r="4" class="art-dot" />
+                  <circle cx="146" cy="42" r="4" class="art-dot art-dot--accent" />
+                </svg>
+              </div>
+              <h3 data-i18n="site.index.ownDocumentModel">Own the document model</h3>
+              <p data-i18n="site.index.docxParsesIntoTyped">DOCX parses into a typed, editable model instead of being flattened into browser markup.</p>
+              <ul>
+                <li data-i18n="site.index.semanticImportExport">Semantic import and export</li>
+                <li data-i18n="site.index.byteIdenticalSaveUnedited">Byte-identical save of unedited packages</li>
+                <li data-i18n="site.index.unsupportedDataRetainedReported">Unsupported data retained or reported</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <div class="home-card-art" aria-hidden="true">
+                <svg viewBox="0 0 160 72" class="art-layout">
+                  <rect x="8" y="4" width="62" height="64" rx="3" class="art-page" />
+                  <rect x="16" y="13" width="30" height="5" rx="2" class="art-ink" />
+                  <rect x="16" y="24" width="46" height="3" rx="1.5" class="art-line" />
+                  <rect x="16" y="31" width="40" height="3" rx="1.5" class="art-line" />
+                  <rect x="16" y="38" width="44" height="3" rx="1.5" class="art-line" />
+                  <rect x="16" y="45" width="22" height="3" rx="1.5" class="art-line art-line--accent" />
+                  <rect x="39" y="43" width="1.6" height="7" class="art-caret" />
+                  <rect x="88" y="4" width="62" height="64" rx="3" class="art-page" />
+                  <rect x="96" y="13" width="20" height="16" rx="2" class="art-fill" />
+                  <rect x="120" y="13" width="22" height="3" rx="1.5" class="art-line" />
+                  <rect x="120" y="20" width="18" height="3" rx="1.5" class="art-line" />
+                  <rect x="96" y="35" width="46" height="3" rx="1.5" class="art-line" />
+                  <rect x="96" y="42" width="40" height="3" rx="1.5" class="art-line" />
+                  <path d="M72 36 h12" class="art-wire art-wire--dash" />
+                </svg>
+              </div>
+              <h3 data-i18n="site.index.deterministicLayout">Deterministic layout</h3>
+              <p data-i18n="site.index.oneRustPipelineShapes">One Rust pipeline shapes, paginates, hit-tests, and renders across every host.</p>
+              <ul>
+                <li data-i18n="site.index.engineOwnedCaretSelection">Engine-owned caret and selection geometry</li>
+                <li data-i18n="site.index.tablesSectionsColumnsFloats">Tables, sections, columns, floats, math</li>
+                <li data-i18n="site.index.backendNeutralDisplayList">Backend-neutral display list</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <div class="home-card-art" aria-hidden="true">
+                <svg viewBox="0 0 160 72" class="art-host">
+                  <rect x="6" y="4" width="148" height="64" rx="7" class="art-frame" />
+                  <rect x="6" y="4" width="148" height="12" rx="7" class="art-frame-bar" />
+                  <rect x="14" y="24" width="26" height="4" rx="2" class="art-line" />
+                  <rect x="14" y="33" width="20" height="4" rx="2" class="art-line" />
+                  <rect x="14" y="42" width="24" height="4" rx="2" class="art-line" />
+                  <rect x="50" y="22" width="96" height="40" rx="4" class="art-embed" />
+                  <rect x="62" y="30" width="42" height="4" rx="2" class="art-ink" />
+                  <rect x="62" y="39" width="70" height="3" rx="1.5" class="art-line" />
+                  <rect x="62" y="46" width="60" height="3" rx="1.5" class="art-line" />
+                </svg>
+              </div>
+              <h3 data-i18n="site.index.bringYourOwnProduct">Bring your own product</h3>
+              <p data-i18n="site.index.everyEditRoutesThrough">Every edit routes through a closed command set with undo. Everything around it is yours.</p>
+              <ul>
+                <li data-i18n="site.index.noMandatoryUiFramework">No mandatory UI framework</li>
+                <li data-i18n="site.index.noRequiredCloudService">No required cloud service</li>
+                <li data-i18n="site.index.browserNativeHeadlessTargets">Browser, native, and headless targets</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- What it does today. Capabilities only, no counts: each card names work merged
+           in #899-#917; the tallies live on the fidelity page and docs/153. -->
+      <section class="home-section" id="today">
+        <div class="wrap">
+          <div class="home-head" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.todayKicker">Today</span>
+            <div>
+              <h2 data-i18n="site.index.todayTitle">What it does today.</h2>
+              <p data-i18n="site.index.todayLede">Shipped and in the editor now, from PDF import to agent tools.</p>
+            </div>
+          </div>
+          <div class="home-cards" data-reveal-group>
+            <article class="home-card" data-reveal>
+              <h3 data-i18n="site.index.capPdfTitle">PDF in, editable out</h3>
+              <p data-i18n="site.index.capPdfBody">Open a PDF and get a real document back: paragraphs, headings, lists and tables rebuilt from the page, the way Google Docs opens one.</p>
+              <ul>
+                <li data-i18n="site.index.capPdfFlowing">Flowing document by default, exact page layout on request</li>
+                <li data-i18n="site.index.capPdfOcr">Opt-in text recognition for scanned pages</li>
+                <li data-i18n="site.index.capPdfSave">Edits saved back into the original PDF when the layout allows</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <h3 data-i18n="site.index.capAgentsTitle">Built for agents</h3>
+              <p data-i18n="site.index.capAgentsBody">One capability registry gives every editing command an agent twin, so AI tools reach the same features a person does.</p>
+              <ul>
+                <li data-i18n="site.index.capAgentsMcp">An MCP server for Claude, Cursor and any MCP client</li>
+                <li data-i18n="site.index.capAgentsWebmcp">WebMCP tools inside the browser editor, opt-in</li>
+                <li data-i18n="site.index.capAgentsReview">AI edits arrive as tracked changes a person accepts</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <h3 data-i18n="site.index.capReviewTitle">Review and protection</h3>
+              <p data-i18n="site.index.capReviewBody">Track, compare and protect a document the way Word does.</p>
+              <ul>
+                <li data-i18n="site.index.capReviewModes">Simple markup, All markup, No markup and Original views</li>
+                <li data-i18n="site.index.capReviewProtect">Protect document, with Word-compatible passwords</li>
+                <li data-i18n="site.index.capReviewComments">Comments, replies and tracked changes with a review gate</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <h3 data-i18n="site.index.capTablesTitle">Tables and references</h3>
+              <p data-i18n="site.index.capTablesBody">Tables and references with the controls a long document needs.</p>
+              <ul>
+                <li data-i18n="site.index.capTablesTools">Banded styles, text to table and back, split, nested tables, cell text direction</li>
+                <li data-i18n="site.index.capTablesToc">Tables of contents with styles and leaders, and tables of figures</li>
+                <li data-i18n="site.index.capTablesNotes">Footnote and endnote settings, and conversion between them</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <h3 data-i18n="site.index.capWritingTitle">Writing</h3>
+              <p data-i18n="site.index.capWritingBody">The small things that make typing feel right.</p>
+              <ul>
+                <li data-i18n="site.index.capWritingAutocorrect">AutoCorrect: capitals, replacements, dashes, links, non-breaking spaces</li>
+                <li data-i18n="site.index.capWritingLanguage">Language per selection, with spell check in each language</li>
+                <li data-i18n="site.index.capWritingPage">Word count, page borders, breaks, Page X of Y in headers and footers</li>
+              </ul>
+            </article>
+            <article class="home-card" data-reveal>
+              <h3 data-i18n="site.index.capObjectsTitle">Pictures, shapes and charts</h3>
+              <p data-i18n="site.index.capObjectsBody">Objects you can place, style and arrange.</p>
+              <ul>
+                <li data-i18n="site.index.capObjectsCharts">Charts from a type picker, in line or floating</li>
+                <li data-i18n="site.index.capObjectsPictures">Picture crop, fit and reset, and Save as picture</li>
+                <li data-i18n="site.index.capObjectsArrange">Align and distribute, shape outlines, gradients and arrows</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collaboration. Every sentence here is the state docs/169 records: OT over
+           the engine's transactions (ADR-033), presence labelled by participant
+           number, Share through an optional host, recovery that keeps a backup, and
+           a convergence fuzz with three real clients. "Experimental" is docs/169's
+           own word for it, and it stays until that document changes it. -->
+      <section class="home-section" id="collaboration">
+        <div class="wrap home-split">
+          <div class="home-split-copy" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.collabKicker">Collaboration</span>
+            <h2 data-i18n="site.index.collabTitle">Write together, on the same transactions.</h2>
+            <p class="home-split-lede" data-i18n="site.index.collabLede">
+              Co-editing is operational transformation over the engine's own transactions, so a
+              remote edit runs through the same commands, checks and undo as a local one. The
+              relay is optional and yours to host; one person editing alone needs none of it.
+            </p>
+            <ul class="home-ticks">
+              <li data-i18n="site.index.collabCarets">Remote carets and selections, drawn from engine geometry</li>
+              <li data-i18n="site.index.collabShare">Share links through your host, as invitations rather than grants</li>
+              <li data-i18n="site.index.collabRecovery">A refused edit never silently replaces your work: recovery keeps a copy</li>
+              <li data-i18n="site.index.collabFuzz">Convergence fuzzed with three real clients through the production relay</li>
+            </ul>
+            <p class="home-note"><span class="home-pill" data-i18n="site.index.experimental">Experimental</span> <span data-i18n="site.index.collabNote">Host authentication and storage are integration work, and labels name participants by number.</span></p>
+          </div>
+
+          <div class="home-collab" data-motion data-reveal role="img" aria-label="Two editors send their edits to a relay, which orders them; both end with the same sentence." data-i18n-label="site.index.collabFigure">
+            <div class="cb-client cb-client--a">
+              <div class="cb-head"><span class="cb-avatar cb-avatar--you" data-i18n="site.index.avatarYou">You</span><span class="cb-name" data-i18n="site.index.collabYourTab">Your tab</span></div>
+              <p class="cb-doc"><span data-i18n="site.index.cbStart">A</span> <span class="cb-ins cb-ins--a" data-i18n="site.index.cbInsA">fast,</span> <span class="cb-ins cb-ins--b cb-arrive" data-i18n="site.index.cbInsB">local-first</span> <span data-i18n="site.index.cbEnd">editor.</span><span class="cb-caret cb-caret--a"></span></p>
+            </div>
+            <div class="cb-relay">
+              <span class="cb-op cb-op--a" data-i18n="site.index.cbOpInsert">insert</span>
+              <span class="cb-op cb-op--b" data-i18n="site.index.cbOpInsert">insert</span>
+              <div class="cb-hub">
+                <b data-i18n="site.index.cbRelay">Relay</b>
+                <span data-i18n="site.index.cbOrdered">orders operations</span>
+              </div>
+              <span class="cb-check" data-i18n="site.index.cbConverged">Same document on both sides</span>
+            </div>
+            <div class="cb-client cb-client--b">
+              <div class="cb-head"><span class="cb-avatar cb-avatar--peer">P2</span><span class="cb-name" data-i18n="site.index.participant2">Participant 2</span></div>
+              <p class="cb-doc"><span data-i18n="site.index.cbStart">A</span> <span class="cb-ins cb-ins--a cb-arrive" data-i18n="site.index.cbInsA">fast,</span> <span class="cb-ins cb-ins--b" data-i18n="site.index.cbInsB">local-first</span> <span data-i18n="site.index.cbEnd">editor.</span><span class="cb-caret cb-caret--b"></span></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Architecture -->
+      <section class="home-arch" id="architecture">
+        <div class="wrap">
+          <div class="home-head home-head--dark" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.architecture">Architecture</span>
+            <div>
+              <h2 data-i18n="site.index.oneEngineClearBoundaries">One engine. Clear boundaries.</h2>
+              <p data-i18n="site.index.documentSemanticsLiveInside">
+                Document semantics live inside OpenDoc. Product policy lives inside your
+                host. That line is the whole design, so it is drawn rather than described.
+              </p>
+            </div>
+          </div>
+          <div class="home-pipeline" data-motion data-reveal role="img" aria-label="DOCX flows into the typed model, through layout, to pixels. OpenDoc owns document state, transactions, selection, layout and serialization; the host owns files, fonts, network, authentication, telemetry and product UI." data-i18n-label="site.index.docxFlowsIntoTyped">
+            <div class="home-pipeline-top">
+              <b data-i18n="site.index.opendocCore">OpenDoc core</b>
+              <div class="home-hosts"><span data-i18n="site.index.webassembly">WebAssembly</span><span data-i18n="site.index.native">Native</span><span data-i18n="site.index.headless">Headless</span></div>
+            </div>
+            <div class="home-flow">
+              <div class="home-node" style="--i: 0">
+                <svg class="home-node-art" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4h14l8 8v24H10z" class="na-sheet" /><path d="M24 4v8h8" class="na-fold" /><path d="M14 20h14M14 25h14M14 30h9" class="na-line" /></svg>
+                <strong data-i18n="site.index.docx">DOCX</strong><span data-i18n="site.index.packageOoxml">package + OOXML</span>
+              </div>
+              <div class="home-wire" aria-hidden="true"><i></i></div>
+              <div class="home-node" style="--i: 1">
+                <svg class="home-node-art" viewBox="0 0 40 40" aria-hidden="true"><rect x="15" y="4" width="10" height="8" rx="2" class="na-sheet" /><path d="M20 12v6M10 18h20M10 18v6M30 18v6M20 18v6" class="na-line" /><rect x="5" y="24" width="10" height="8" rx="2" class="na-sheet" /><rect x="15" y="24" width="10" height="8" rx="2" class="na-sheet" /><rect x="25" y="24" width="10" height="8" rx="2" class="na-sheet" /></svg>
+                <strong data-i18n="site.index.model">Model</strong><span data-i18n="site.index.typedDocumentState">typed document state</span>
+              </div>
+              <div class="home-wire" aria-hidden="true"><i></i></div>
+              <div class="home-node" style="--i: 2">
+                <svg class="home-node-art" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="4" width="20" height="26" rx="2" class="na-sheet" /><rect x="14" y="10" width="20" height="26" rx="2" class="na-sheet na-sheet--front" /><path d="M18 17h12M18 22h12M18 27h7" class="na-line" /></svg>
+                <strong data-i18n="site.index.layout">Layout</strong><span data-i18n="site.index.paginateHitTest">paginate + hit-test</span>
+              </div>
+              <div class="home-wire" aria-hidden="true"><i></i></div>
+              <div class="home-node home-node--accent" style="--i: 3">
+                <svg class="home-node-art" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="7" width="30" height="22" rx="3" class="na-sheet" /><path d="M9 25l7-8 5 5 4-4 6 7" class="na-line" /><circle cx="27" cy="13" r="2.5" class="na-dot" /><path d="M14 34h12" class="na-line" /></svg>
+                <strong data-i18n="site.index.pixels">Pixels</strong><span data-i18n="site.index.displayList">display list</span>
+              </div>
+            </div>
+            <div class="home-boundary">
+              <div><b data-i18n="site.index.opendocOwns">OpenDoc owns</b><span data-i18n="site.index.opendocOwnsList">Document state&nbsp;· transactions&nbsp;· selection&nbsp;· layout&nbsp;· serialization</span></div>
+              <div><b data-i18n="site.index.yourHostOwns">Your host owns</b><span data-i18n="site.index.hostOwnsList">Files&nbsp;· fonts&nbsp;· network&nbsp;· auth&nbsp;· telemetry&nbsp;· product UI</span></div>
+            </div>
+          </div>
+          <a class="home-arch-link" href="./reference/architecture.html" data-i18n="site.index.readArchitecture">
+            Read the architecture <span class="site-arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Embedding. The snippet is the element's real vocabulary: site_claims.test.mjs
+           checks every attribute against `MOUNT_ATTRIBUTES` in src/embed_element.mjs,
+           the mode against `ROLES` and every chip against `CAPABILITIES`. -->
+      <section class="home-section home-section--alt" id="embed">
+        <div class="wrap home-split home-split--flip">
+          <div class="home-split-copy" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.embedKicker">Embeddable</span>
+            <h2 data-i18n="site.index.embedTitle">Drop it into your product. Keep the product.</h2>
+            <p class="home-split-lede" data-i18n="site.index.embedLede">
+              A framework-free custom element, with roles and a capability contract resolved
+              before the frame's first navigation, so an embed cannot be talked out of the mode
+              it was given. Brand colours and chrome regions are yours to set.
+            </p>
+            <div class="home-split-links">
+              <a class="btn btn--ink" href="./embedding.html" data-i18n="site.index.embedEditor">Embed the editor</a>
+              <a class="btn btn--outline" href="./playground.html" data-i18n="site.index.openPlayground">Open the playground</a>
+            </div>
+          </div>
+
+          <div class="home-host" data-motion data-reveal role="img" aria-label="A host application frames the editor; the host decides its mode and which capabilities it has." data-i18n-label="site.index.embedFigure">
+            <div class="hh-bar"><span class="hh-dots"><i></i><i></i><i></i></span><span class="hh-app" data-i18n="site.index.hostAppName">your-product.app</span></div>
+            <div class="hh-body">
+              <div class="hh-side">
+                <span class="hh-nav is-active" data-i18n="site.index.hostNavContracts">Contracts</span>
+                <span class="hh-nav" data-i18n="site.index.hostNavReviews">Reviews</span>
+                <span class="hh-nav" data-i18n="site.index.hostNavTeam">Team</span>
+              </div>
+              <div class="hh-main">
+                <pre class="hh-tag"><code><span class="hh-t">&lt;opendoc-editor</span> <span class="hh-a">mode</span>=<span class="hh-v">"commentor"</span> <span class="hh-a">can</span>=<span class="hh-v">"-download"</span><span class="hh-t">&gt;</span></code></pre>
+                <div class="hh-editor">
+                  <div class="hh-page">
+                    <i class="hh-l hh-l--h"></i><i class="hh-l"></i><i class="hh-l hh-l--mid"></i><i class="hh-l hh-l--short"></i><i class="hh-l hh-l--gap"></i><i class="hh-l"></i><i class="hh-l hh-l--mid"></i>
+                    <span class="hh-pin"></span>
+                  </div>
+                </div>
+                <ul class="hh-caps">
+                  <li class="is-on" data-capability="comment"><span class="hh-cap-dot" aria-hidden="true"></span>comment</li>
+                  <li class="is-on" data-capability="print"><span class="hh-cap-dot" aria-hidden="true"></span>print</li>
+                  <li class="is-off" data-capability="edit"><span class="hh-cap-dot" aria-hidden="true"></span>edit</li>
+                  <li class="is-off hh-cap--drop" data-capability="download"><span class="hh-cap-dot" aria-hidden="true"></span>download</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- The Native SDK. Prose and a link only: its examples and its numbers live on
+           sdk.html, where each is extracted or generated and held by sdk_page.test.mjs. -->
+      <section class="home-section" id="sdk">
+        <div class="wrap">
+          <div class="home-split-copy" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.sdkKicker">SDK</span>
+            <h2 data-i18n="site.index.sdkTitle">Documents in code, with the API you already know.</h2>
+            <p class="home-split-lede" data-i18n="site.index.sdkLede">
+              Create, read, edit, template, convert and render documents from JavaScript, Python,
+              Java, Rust or the command line. Each language gets the names of the library it
+              replaces (docx-js, docxtemplater, mammoth, python-docx, Apache POI), and one engine
+              underneath lays the pages out, writes real-text PDF and reports what a save would
+              lose.
+            </p>
+            <div class="home-split-links">
+              <a class="btn btn--ink" href="./sdk.html" data-i18n="site.index.sdkLink">Read the SDK guide</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Fidelity. Every number here has a committed source, and the guard in
+           webapp/tests/site_claims.test.mjs fails if one drifts from it. -->
+      <section class="home-section" id="fidelity">
+        <div class="wrap">
+          <div class="home-head" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.evidenceNotPromises">Evidence, not promises</span>
+            <div>
+              <h2 data-i18n="site.index.fidelityYouCanCheck">Fidelity you can check.</h2>
+              <p data-i18n="site.index.whatSupportedHowWas">
+                What is supported, how it was measured, and where the gaps still are —
+                including the ones we have not closed.
+              </p>
+            </div>
+          </div>
+          <div class="home-proof" data-reveal-group>
+            <div class="home-proof-card" data-reveal>
+              <div class="home-proof-top">
+                <span class="home-tag" data-i18n="site.index.pageCountParity">Page-count parity</span>
+                <span class="home-proof-when" data-i18n="site.index.measured20260727">Measured 2026-07-27</span>
+              </div>
+              <div class="home-metric" data-claim="page-parity">4 / 5</div>
+              <p class="home-metric-label" data-i18n="site.index.corpusDocumentsMatchingLibreoffice">
+                corpus documents matching LibreOffice's page count exactly; worst delta
+                <span data-claim="page-delta">+2</span>. A manual measurement, not yet a CI gate.
+              </p>
+              <div class="home-matrix" role="table" aria-label="Sample of the per-family grades" data-i18n-label="site.index.samplePerFamilyGrades">
+                <div class="home-matrix-row home-matrix-head" role="row">
+                  <span role="columnheader" data-i18n="site.index.constructFamily">Construct family</span><span role="columnheader" data-i18n="site.index.rendered">Rendered</span><span role="columnheader" data-i18n="site.index.editable">Editable</span>
+                </div>
+                <div class="home-matrix-row" role="row" data-family="Paragraphs &amp; text">
+                  <span role="cell" data-i18n="site.index.paragraphsAmpText">Paragraphs &amp; text</span><span role="cell" class="is-full" data-i18n="site.index.full">Full</span><span role="cell" class="is-full" data-i18n="site.index.full">Full</span>
+                </div>
+                <div class="home-matrix-row" role="row" data-family="Tables">
+                  <span role="cell" data-i18n="site.index.tables">Tables</span><span role="cell" class="is-partial" data-i18n="site.index.partial">Partial</span><span role="cell" class="is-full" data-i18n="site.index.full">Full</span>
+                </div>
+                <div class="home-matrix-row" role="row" data-family="Tracked changes">
+                  <span role="cell" data-i18n="site.index.trackedChanges">Tracked changes</span><span role="cell" class="is-partial" data-i18n="site.index.partial">Partial</span><span role="cell" class="is-partial" data-i18n="site.index.partial">Partial</span>
+                </div>
+                <div class="home-matrix-row" role="row" data-family="Vertical &amp; rotated text">
+                  <span role="cell" data-i18n="site.index.verticalAmpRotatedText">Vertical &amp; rotated text</span><span role="cell" class="is-partial" data-i18n="site.index.partial">Partial</span><span role="cell" class="is-partial" data-i18n="site.index.partial">Partial</span>
+                </div>
+              </div>
+              <a class="home-proof-link" href="./fidelity.html" data-i18n="site.index.all">
+                All <span data-claim="families">28</span> construct families <span class="site-arrow" aria-hidden="true">→</span>
+              </a>
+            </div>
+            <div class="home-proof-card home-proof-card--dark" data-motion data-reveal>
+              <div class="home-proof-top">
+                <span class="home-tag home-tag--dark" data-i18n="site.index.designPrinciple">Design principle</span>
+                <span class="home-proof-when" data-i18n="site.index.lossAware">Loss-aware</span>
+              </div>
+              <!-- Round trip, drawn: a package goes in, the model keeps what it
+                   understands, carries the rest through and names anything it cannot. -->
+              <div class="home-roundtrip" aria-hidden="true">
+                <span class="rt-file" data-i18n="site.index.rtIn">.docx in</span>
+                <span class="rt-arc"><i></i></span>
+                <span class="rt-core" data-i18n="site.index.rtModel">model</span>
+                <span class="rt-arc"><i></i></span>
+                <span class="rt-file rt-file--out" data-i18n="site.index.rtOut">.docx out</span>
+                <span class="rt-report" data-i18n="site.index.rtReport">+ report of anything not kept</span>
+              </div>
+              <blockquote class="home-quote" data-i18n="site.index.preservedReportedNeverSilently">
+                “Preserved or reported — never silently dropped.”
+              </blockquote>
+              <p class="home-quote-note" data-i18n="site.index.contentEngineDoesNot">
+                Content the engine does not understand is carried through untouched or named
+                in a compatibility report. Of <span data-claim="families">28</span> graded
+                families, <span data-claim="roundtrip-full">21</span> round-trip in full.
+              </p>
+              <!-- How the same 28 families render today, straight from src/fidelity.js.
+                   The gaps are drawn at the same weight as the wins on purpose. -->
+              <div class="home-dist">
+                <div class="home-dist-label" data-i18n="site.index.howTheyRenderToday">How they render today</div>
+                <div class="home-dist-bar" aria-hidden="true">
+                  <span class="is-full" style="--n: 8"></span><span class="is-partial" style="--n: 17"></span><span class="is-preserved" style="--n: 1"></span><span class="is-none" style="--n: 2"></span>
+                </div>
+                <ul class="home-dist-legend">
+                  <li><i class="is-full" aria-hidden="true"></i><b data-claim="rendered-full">8</b> <span data-i18n="site.index.fully">fully</span></li>
+                  <li><i class="is-partial" aria-hidden="true"></i><b data-claim="rendered-partial">17</b> <span data-i18n="site.index.partially">partially</span></li>
+                  <li><i class="is-preserved" aria-hidden="true"></i><b data-claim="rendered-preserved">1</b> <span data-i18n="site.index.keptNotDrawn">kept, not drawn</span></li>
+                  <li><i class="is-none" aria-hidden="true"></i><b data-claim="rendered-none">2</b> <span data-i18n="site.index.notYetLower">not yet</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Developers -->
+      <section class="home-section home-section--alt" id="developers">
+        <div class="wrap home-dev">
+          <div class="home-dev-copy" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.developerFirst">Developer first</span>
+            <h2 data-i18n="site.index.cloneRunInspectEngine">Clone it. Run it. Inspect the engine.</h2>
+            <p data-i18n="site.index.noAccountNoHosted">No account, no hosted backend. Every pull request runs the same gates you can run locally.</p>
+            <p data-i18n="site.index.puttingEditorYourOwn">Putting the editor in your own page has its own guide: <a class="text-link" href="./embedding.html" data-i18n="site.index.embedEditor">Embed the editor</a>.</p>
+            <ol class="home-steps">
+              <li><b data-i18n="site.index.cloneRepository">Clone the repository</b><span data-i18n="site.index.apache20Source">Apache-2.0 and source-first.</span></li>
+              <li><b data-i18n="site.index.runQualityGates">Run the quality gates</b><span data-i18n="site.index.buildTestLintDocs">Build, test, lint, docs, and WebAssembly.</span></li>
+              <li><b data-i18n="site.index.openRealDocx">Open a real DOCX</b><span data-i18n="site.index.browserEditorEmbedRuntime">In the browser editor, or embed the runtime.</span></li>
+            </ol>
+          </div>
+          <div class="home-terminal" data-reveal>
+            <div class="home-terminal-head">
+              <span class="home-terminal-title"><span class="home-terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>quickstart</span>
+              <div class="home-terminal-tabs" role="tablist" aria-label="Quickstart examples" data-i18n-label="site.index.quickstartExamples">
+                <button type="button" role="tab" id="qsTabShell" aria-controls="qsShell" aria-selected="true">shell</button>
+                <button type="button" role="tab" id="qsTabEmbed" aria-controls="qsEmbed" aria-selected="false" tabindex="-1">embed</button>
+              </div>
+            </div>
+            <pre id="qsShell" role="tabpanel" aria-labelledby="qsTabShell"><code><span class="prompt">$</span> git clone https://github.com/CasualOffice/opendoc.git
+<span class="prompt">$</span> cd opendoc
+<span class="prompt">$</span> cargo test --workspace --all-features --locked
+
+<span class="comment"># run the browser editor locally</span>
+<span class="prompt">$</span> ./webapp/build.sh
+<span class="prompt">$</span> ./webapp/serve.py</code></pre>
+            <!-- The real WebAssembly surface, not an idealised one: every call below is an
+                 export of crates/casual-doc-wasm, and site_claims.test.mjs checks that. -->
+            <pre id="qsEmbed" role="tabpanel" aria-labelledby="qsTabEmbed" hidden><code><span class="kw">import</span> init, { open } <span class="kw">from</span> <span class="str">"./pkg/casual_doc_wasm.js"</span>;
+
+<span class="kw">await</span> init();
+<span class="kw">const</span> doc = open(<span class="kw">new</span> Uint8Array(<span class="kw">await</span> file.arrayBuffer()));
+
+<span class="comment">// a page-local point (twips, page 1) → a model anchor</span>
+<span class="kw">const</span> at = doc.hitTest(<span class="num">1</span>, <span class="num">1440</span>, <span class="num">1440</span>);
+doc.insertText(at.node, at.offset, <span class="str">"Hello from OpenDoc"</span>);
+
+<span class="kw">const</span> rgba = doc.renderPage(<span class="num">0</span>, <span class="num">96</span>);  <span class="comment">// RGBA8888, page 0 at 96 dpi</span>
+<span class="kw">const</span> docx = doc.exportDocx();          <span class="comment">// bytes, ready to save</span></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Roadmap. Phases name real tracker documents so a reader can check them.
+           Collaboration moved from Planned when #828 landed presence, Share, safe
+           recovery and the convergence fuzz; it reads Experimental because that is
+           what docs/169 calls it. -->
+      <section class="home-section" id="roadmap">
+        <div class="wrap">
+          <div class="home-head" data-reveal>
+            <span class="home-kicker" data-i18n="site.index.delivery">Delivery</span>
+            <div>
+              <h2 data-i18n="site.index.whereWhereGoing">Where it is, and where it is going.</h2>
+              <p data-i18n="site.index.shippedActivePlannedKept">Shipped, active, and planned are kept separate, so a pre-release reads as a status rather than a promise.</p>
+            </div>
+          </div>
+          <div class="home-roadmap" data-reveal-group>
+            <div class="home-phase is-done" data-reveal>
+              <span class="home-state" data-i18n="site.index.shipped">Shipped</span>
+              <h3 data-i18n="site.index.lossAwareDocx">Loss-aware DOCX</h3>
+              <p data-i18n="site.index.semanticImportExportByte">Semantic import and export, and byte-identical save of unedited packages.</p>
+            </div>
+            <div class="home-phase is-done" data-reveal>
+              <span class="home-state" data-i18n="site.index.shipped">Shipped</span>
+              <h3 data-i18n="site.index.deterministicLayout">Deterministic layout</h3>
+              <p data-i18n="site.index.paragraphsTablesSectionsColumns">Paragraphs, tables, sections and columns, floats with text wrap, and math.</p>
+            </div>
+            <div class="home-phase is-done" data-reveal>
+              <span class="home-state" data-i18n="site.index.shipped">Shipped</span>
+              <h3 data-i18n="site.index.pdfImportPhase">PDF import and agents</h3>
+              <p data-i18n="site.index.pdfImportPhaseBody">PDF opens as an editable document, and an MCP server gives agents the editor's own commands.</p>
+            </div>
+            <div class="home-phase is-now" data-reveal>
+              <span class="home-state" data-i18n="site.index.progress">In progress</span>
+              <h3 data-i18n="site.index.aiPluginsPhase">AI assistant and plugins</h3>
+              <p data-i18n="site.index.aiPluginsPhaseBody">Bring your own model over open standards, and sandboxed plugins anyone can build.</p>
+            </div>
+            <div class="home-phase is-now" data-reveal>
+              <span class="home-state" data-i18n="site.index.progress">In progress</span>
+              <h3 data-i18n="site.index.sdkPhase">SDKs for JavaScript, Python and Java</h3>
+              <p data-i18n="site.index.sdkPhaseBody">Read, write, convert and render documents headless, with APIs that feel familiar.</p>
+            </div>
+            <div class="home-phase is-now" data-reveal>
+              <span class="home-state" data-i18n="site.index.progress">In progress</span>
+              <h3 data-i18n="site.index.editingWordParity">Editing to Word parity</h3>
+              <p data-i18n="site.index.commentsTrackedChangesEvery">Comments, tracked changes, and every editing surface held to the Word and Docs standard.</p>
+            </div>
+            <div class="home-phase is-exp" data-reveal>
+              <span class="home-state" data-i18n="site.index.experimental">Experimental</span>
+              <h3 data-i18n="site.index.realTimeCollaboration">Real-time collaboration</h3>
+              <p data-i18n="site.index.collabRoadmap">Shipped behind an optional relay: presence, Share links, safe recovery, host-attested participants and a shared version history. Relay TLS, authentication and a published relay image are still to come.</p>
+            </div>
+          </div>
+          <!-- Each gap names its source: a fidelity.js family graded "none", or a
+               docs/105 row that is still open. site_claims.test.mjs checks both. -->
+          <p class="home-gaps">
+            <b data-i18n="site.index.notYet">Not yet:</b>
+            <span data-gap-family="Hyphenation" data-i18n="site.index.hyphenation">hyphenation</span> ·
+            <span data-gap-row="FID-L-07" data-i18n="site.index.floatingTables">floating tables</span>.
+            <a href="https://github.com/CasualOffice/opendoc/blob/main/docs/106-ONLYOFFICE-ALTERNATIVE-ROADMAP.md" data-i18n="site.index.fullRoadmap">Full roadmap <span class="site-arrow" aria-hidden="true">→</span></a>
+          </p>
+        </div>
+      </section>
+
+      <!-- CTA -->
+      <section class="home-cta">
+        <div class="wrap">
+          <div class="home-cta-box" data-reveal>
+            <div class="home-cta-art" aria-hidden="true">
+              <span class="cta-sheet cta-sheet--1"></span><span class="cta-sheet cta-sheet--2"></span><span class="cta-sheet cta-sheet--3"></span>
+            </div>
+            <div>
+              <h2 data-i18n="site.index.openDocumentInspectEngine">Open a document. Inspect the engine.</h2>
+              <p data-i18n="site.index.noAccountRequiredDemo">No account required for the demo. No opaque hosted backend.</p>
+            </div>
+            <div class="home-cta-actions">
+              <a class="btn btn--light" href="./editor.html?demo=1" data-i18n="site.index.loadSample">Load the sample <span class="site-arrow" aria-hidden="true">→</span></a>
+              <a class="btn btn--outline-dark" href="https://github.com/CasualOffice/opendoc" data-i18n="site.index.readSource">Read the source</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        <div class="site-footer-brand">
+          <a class="brand" href="./" aria-label="OpenDoc home" data-i18n-label="site.header.opendocHome">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">Open<span class="brand-d">D</span>oc</span>
+          </a>
+          <p class="site-footer-tagline" data-i18n="site.footer.tagline">An Apache-2.0 document editor and engine you can embed, run locally and edit together.</p>
+        </div>
+        <nav class="site-footer-cols" aria-label="Footer" data-i18n-label="site.footer.navigation">
+          <div class="site-footer-col">
+            <p class="site-footer-head" data-i18n="site.footer.product">Product</p>
+            <a href="./editor.html" data-i18n="site.header.editor">Editor</a>
+            <a href="./playground.html" data-i18n="site.header.playground">Playground</a>
+            <a href="./embedding.html" data-i18n="site.header.embedding">Embedding</a>
+            <a href="./sdk.html" data-i18n="site.header.sdk">SDK</a>
+          </div>
+          <div class="site-footer-col">
+            <p class="site-footer-head" data-i18n="site.footer.learn">Learn</p>
+            <a href="./docs.html" data-i18n="site.header.docs">Docs</a>
+            <a href="./fidelity.html" data-i18n="site.header.fidelity">Fidelity</a>
+            <a href="./reference/index.html" data-i18n="site.footer.reference">Reference</a>
+          </div>
+          <div class="site-footer-col">
+            <p class="site-footer-head" data-i18n="site.footer.project">Project</p>
+            <a href="https://github.com/CasualOffice/opendoc" data-i18n="site.footer.github">GitHub</a>
+            <a href="./reference/security.html" data-i18n="site.footer.security">Security</a>
+            <a href="./reference/contributing.html" data-i18n="site.footer.contributing">Contributing</a>
+          </div>
+        </nav>
+        <div class="site-footer-base">
+          <span class="site-footer-copy" data-i18n="site.footer.copyright">© 2026 CasualOffice — developed by the CasualOffice Team</span>
+          <span class="site-footer-copy" data-i18n="site.footer.licence">Apache-2.0 · contributions welcome under the same licence</span>
+        </div>
+      </div>
+    </footer>
+    <script>
+      // Warm the engine on INTENT, not on arrival. The editor's wasm is the largest
+      // thing this project ships, and it cannot start downloading until the editor
+      // page is navigated to and its module graph resolves. Prefetching it when a
+      // visitor hovers or focuses a link to the editor moves that transfer into the
+      // seconds they spend deciding, so the editor has it in cache on arrival.
+      //
+      // Deliberately not unconditional: a visitor who only reads the docs should
+      // never pay for the engine. `prefetch` is also the low-priority hint, so it
+      // yields to anything this page still needs, and `save-data` opts out entirely.
+      (() => {
+        if (navigator.connection?.saveData) return;
+        let warmed = false;
+        const warm = () => {
+          if (warmed) return;
+          warmed = true;
+          const link = document.createElement("link");
+          link.rel = "prefetch";
+          link.as = "fetch";
+          link.crossOrigin = "anonymous";
+          link.href = "./pkg/casual_doc_wasm_bg.wasm";
+          document.head.appendChild(link);
+        };
+        for (const anchor of document.querySelectorAll('a[href*="editor.html"]')) {
+          anchor.addEventListener("pointerenter", warm, { once: true, passive: true });
+          anchor.addEventListener("focus", warm, { once: true, passive: true });
+          anchor.addEventListener("touchstart", warm, { once: true, passive: true });
+        }
+      })();
+    </script>
+    <script type="module" src="./src/site_locale.mjs"></script>
+    <script type="module" src="./src/site_motion.mjs"></script>
+
+    <script type="module" src="./src/home-embed.js"></script>
+  </body>
+</html>

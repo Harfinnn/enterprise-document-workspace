@@ -1,0 +1,1 @@
+ALTER TYPE "SignatureManagementReviewStatus" ADD VALUE IF NOT EXISTS 'REQUEST_CORRECTION';

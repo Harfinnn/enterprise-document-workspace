@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "../../../services/api";
 import type { DashboardUser } from "../dashboard.types";
+import { normalizeRoleCode } from "../role-code";
 import DocumentPreview from "../document-workspace/DocumentPreview";
 import DocumentComparison from "../document-comparison/DocumentComparison";
 import type { ComparisonDocument } from "../document-comparison/document-comparison.types";
@@ -70,6 +71,10 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
     error: "",
   }));
 
+  const [approvalStatus, setApprovalStatus] = useState<
+    "LOADING" | "ACTIVE" | "CLEAR" | "ERROR"
+  >("LOADING");
+
   const document =
     documentState.documentId === documentId ? documentState.data : null;
 
@@ -90,6 +95,8 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
   const [obsoleteTarget, setObsoleteTarget] = useState<ManagedVersion | null>(
     null,
   );
+  const [approvalStatusLoading, setApprovalStatusLoading] = useState(true);
+  const [approvalStatusError, setApprovalStatusError] = useState(false);
   const [obsoleteReason, setObsoleteReason] = useState("");
   const [markingObsolete, setMarkingObsolete] = useState(false);
   const [obsoleteError, setObsoleteError] = useState("");
@@ -105,7 +112,7 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
   );
 
   const capabilities = getVersionManagementCapabilities(user);
-  const roleCodes = user.roles.map(({ code }) => code);
+  const roleCodes = user.roles.map(({ code }) => normalizeRoleCode(code));
 
   useEffect(() => {
     const sync = () =>
@@ -163,6 +170,51 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
 
     return () => {
       active = false;
+    };
+  }, [documentId]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchApprovalStatus = async () => {
+      setApprovalStatusLoading(true);
+      setApprovalStatusError(false);
+
+      const api =
+        import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
+
+      try {
+        const response = await apiFetch(`${api}/documents/${documentId}`);
+
+        if (!response.ok) {
+          throw new Error("Gagal memeriksa status Approval.");
+        }
+
+        const result = await response.json();
+
+        if (!isMounted) return;
+
+        setApprovalStatus(
+          result?.activeApproval?.status === "IN_PROGRESS" ? "ACTIVE" : "CLEAR",
+        );
+      } catch (error) {
+        console.error("Gagal memeriksa status Approval:", error);
+
+        if (isMounted) {
+          setApprovalStatus("ERROR");
+          setApprovalStatusError(true);
+        }
+      } finally {
+        if (isMounted) {
+          setApprovalStatusLoading(false);
+        }
+      }
+    };
+
+    void fetchApprovalStatus();
+
+    return () => {
+      isMounted = false;
     };
   }, [documentId]);
 
@@ -228,7 +280,7 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
     user.permissions.includes("document.share") &&
     roleCodes.some((code) =>
       [
-        "IT_SUPERADMIN",
+        "SUPERADMIN",
         "DOCUMENT_CONTROL",
         "MANAGEMENT",
         "DEPARTMENT_HEAD",
@@ -243,6 +295,14 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
       !user.permissions.includes("document.update")
     )
       return;
+    if (approvalStatus !== "CLEAR") {
+      setWorkingCopyError(
+        approvalStatus === "ACTIVE"
+          ? "Working Copy tidak dapat dibuat karena dokumen sedang dalam proses Approval."
+          : "Status Approval belum dapat diverifikasi. Silakan muat ulang halaman.",
+      );
+      return;
+    }
     const api =
       import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
     setCreatingCopy(true);
@@ -558,6 +618,34 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
 
       {!capabilities.isReadOnlyUser && (
         <section className="flex flex-col gap-3 rounded-2xl border border-edw-cyan/50 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          {approvalStatus === "ACTIVE" && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+            >
+              <strong>Approval sedang berlangsung.</strong>
+              <p className="mt-1">
+                Upload Revision dan pembuatan Working Copy dinonaktifkan sampai
+                proses Approval selesai.
+              </p>
+            </div>
+          )}
+
+          {approvalStatusLoading && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              Memeriksa status Approval dokumen...
+            </div>
+          )}
+
+          {approvalStatusError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+            >
+              Status Approval tidak dapat diverifikasi. Fitur revisi sementara
+              dinonaktifkan.
+            </div>
+          )}
           <div>
             <h2 className="font-bold text-edw-navy">Kelola Revisi Dokumen</h2>
             <p className="mt-1 text-sm text-slate-500">
@@ -575,6 +663,7 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
                 type="button"
                 disabled={
                   creatingCopy ||
+                  approvalStatus !== "CLEAR" ||
                   !document.versions.some(
                     (version) =>
                       !version.isOriginal &&
@@ -715,8 +804,6 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                      <span>{version.mimeType || "File"}</span>
-                      <span>{formatBytes(version.fileSize)}</span>
                       <span>Diunggah {formatDate(version.createdAt)}</span>
                       <span>
                         Oleh {version.uploadedBy?.fullName || "Tidak diketahui"}
@@ -746,7 +833,7 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
                     !version.isObsolete && (
                       <button
                         type="button"
-                        disabled={creatingCopy}
+                        disabled={creatingCopy || approvalStatus !== "CLEAR"}
                         title="Edit Working Copy"
                         aria-label={`Edit Working Copy: ${version.originalFileName}`}
                         onClick={() => void createWorkingCopy(version)}

@@ -191,7 +191,7 @@ export class AuthController {
 
   @Get('admin-check')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   adminCheck(@CurrentUser() user: AuthenticatedUser) {
     return {
       message: 'Akses Superadmin berhasil.',
@@ -235,7 +235,7 @@ export class AuthController {
   @Post('test-email')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   async testEmail(@Body() dto: TestEmailDto) {
     await this.emailService.verifyConnection();
 
@@ -276,7 +276,7 @@ export class AuthController {
   @Post('test-whatsapp')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @RequireRoles('IT_SUPERADMIN')
+  @RequireRoles('SUPERADMIN')
   async testWhatsApp(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.testWhatsApp(user.id);
   }

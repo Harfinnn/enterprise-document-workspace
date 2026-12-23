@@ -31,6 +31,7 @@ import {
   DocumentWorkspaceType,
   DocumentStatus,
   DocumentClassification,
+  ApprovalRequestStatus,
   Prisma,
 } from '../generated/prisma/client.js';
 import { ShareDocumentDto } from './dto/share-document.dto.js';
@@ -39,6 +40,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 
 import { MarkObsoleteDto } from './dto/mark-obsolete.dto.js';
 import { CompareDocumentVersionsDto } from './dto/compare-document-versions.dto.js';
+import { normalizeRoleCode } from '../auth/role-code.js';
 
 type ComparisonChange = {
   type: 'added' | 'removed' | 'modified' | 'unchanged';
@@ -415,9 +417,11 @@ export class DocumentsService {
       throw new NotFoundException('User tidak ditemukan.');
     }
 
-    const roleCodes = user.userRoles.map((userRole) => userRole.role.code);
+    const roleCodes = user.userRoles.map((userRole) =>
+      normalizeRoleCode(userRole.role.code),
+    );
 
-    const isSuperAdmin = roleCodes.includes('IT_SUPERADMIN');
+    const isSuperAdmin = roleCodes.includes('SUPERADMIN');
     const isDocumentControl = roleCodes.includes('DOCUMENT_CONTROL');
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
     const isUser = roleCodes.includes('USER');
@@ -535,6 +539,7 @@ export class DocumentsService {
                 mimeType: file.mimetype,
                 fileSize: BigInt(file.size),
                 checksumSha256: savedFile.checksumSha256,
+                sourceOrigin: 'EXTERNAL_UPLOAD',
                 documentDate: new Date(`${dto.documentDate}T00:00:00.000Z`),
                 expiredAt: dto.expiredAt
                   ? new Date(`${dto.expiredAt}T00:00:00.000Z`)
@@ -632,10 +637,12 @@ export class DocumentsService {
       );
     }
 
-    const roleCodes = user.userRoles.map((userRole) => userRole.role.code);
+    const roleCodes = user.userRoles.map((userRole) =>
+      normalizeRoleCode(userRole.role.code),
+    );
 
     const hasVersionManagementRole = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL', 'DEPARTMENT_HEAD'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL', 'DEPARTMENT_HEAD'].includes(code),
     );
     if (roleCodes.includes('USER') && !hasVersionManagementRole) {
       throw new ForbiddenException(
@@ -644,7 +651,7 @@ export class DocumentsService {
     }
 
     const isEnterpriseManager = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     let canUploadRevision = false;
@@ -698,6 +705,38 @@ export class DocumentsService {
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        // Lock dokumen agar sinkron dengan proses submitApproval.
+        const lockedDocument = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"
+    FROM "Document"
+    WHERE "id" = ${documentId}::uuid
+      AND "deletedAt" IS NULL
+    FOR UPDATE
+  `;
+
+        if (lockedDocument.length !== 1) {
+          throw new NotFoundException('Dokumen Master tidak ditemukan.');
+        }
+
+        // Tolak upload revisi jika masih ada Approval aktif.
+        const activeApproval = await tx.approvalRequest.findFirst({
+          where: {
+            documentId,
+            status: 'IN_PROGRESS',
+          },
+          select: {
+            id: true,
+            workingCopyId: true,
+            submittedAt: true,
+          },
+        });
+
+        if (activeApproval) {
+          throw new ConflictException(
+            'Revisi dokumen tidak dapat diunggah karena dokumen sedang dalam proses Approval.',
+          );
+        }
+
         return this.createRevisionVersionInTransaction(tx, {
           documentId,
           revisionType: dto.revisionType,
@@ -712,6 +751,7 @@ export class DocumentsService {
             : null,
           changeNotes: dto.changeNotes ?? null,
           uploadedById: userId,
+          sourceOrigin: 'EXTERNAL_UPLOAD',
         });
       });
 
@@ -730,7 +770,8 @@ export class DocumentsService {
 
       if (
         error instanceof NotFoundException ||
-        error instanceof BadRequestException
+        error instanceof BadRequestException ||
+        error instanceof ConflictException
       ) {
         throw error;
       }
@@ -770,6 +811,7 @@ export class DocumentsService {
       expiredAt: revision.expiredAt,
       changeNotes: revision.changeNotes,
       uploadedById: approverUserId,
+      sourceOrigin: 'EDITOR',
     });
     return published;
   }
@@ -788,6 +830,7 @@ export class DocumentsService {
       expiredAt: Date | null;
       changeNotes: string | null;
       uploadedById: string;
+      sourceOrigin: 'EDITOR' | 'EXTERNAL_UPLOAD';
     },
   ) {
     // Original File is the immutable source for the Master Document. A revision
@@ -833,6 +876,7 @@ export class DocumentsService {
         mimeType: input.mimeType,
         fileSize: input.fileSize,
         checksumSha256: input.checksumSha256,
+        sourceOrigin: input.sourceOrigin,
         documentDate: input.documentDate,
         expiredAt: input.expiredAt,
         changeNotes: input.changeNotes,
@@ -958,10 +1002,12 @@ export class DocumentsService {
       throw new BadRequestException('Dokumen Obsolete tidak dapat diedit.');
     }
 
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
 
     const isEnterpriseManager = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
@@ -1660,10 +1706,12 @@ export class DocumentsService {
       throw new ForbiddenException('Akun tidak aktif.');
     }
 
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
 
     const isEnterpriseManager = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
@@ -1915,10 +1963,12 @@ export class DocumentsService {
       throw new ForbiddenException('Akun tidak aktif.');
     }
 
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
 
     const isEnterpriseManager = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
@@ -1984,7 +2034,41 @@ export class DocumentsService {
     try {
       // 6. Buat Working Copy dan bersihkan record temporary
       // serta Edit Lock secara atomik.
+
       const result = await this.prisma.$transaction(async (tx) => {
+        // Lock dokumen agar sinkron dengan submitApproval.
+        const lockedDocument = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id"
+          FROM "Document"
+          WHERE "id" = ${documentId}::uuid
+            AND "deletedAt" IS NULL
+          FOR UPDATE
+        `;
+
+        if (lockedDocument.length !== 1) {
+          throw new NotFoundException('Dokumen Master tidak ditemukan.');
+        }
+
+        // Jangan izinkan Temporary Working Copy disimpan
+        // jika dokumen sedang dalam proses Approval.
+        const activeApproval = await tx.approvalRequest.findFirst({
+          where: {
+            documentId,
+            status: 'IN_PROGRESS',
+          },
+          select: {
+            id: true,
+            workingCopyId: true,
+            submittedAt: true,
+          },
+        });
+
+        if (activeApproval) {
+          throw new ConflictException(
+            'Temporary Working Copy tidak dapat disimpan karena dokumen sedang dalam proses Approval.',
+          );
+        }
+
         const currentLock = await tx.documentEditLock.findFirst({
           where: {
             documentId,
@@ -2286,10 +2370,12 @@ export class DocumentsService {
       );
     }
 
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
 
     const isEnterpriseManager = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
@@ -2344,27 +2430,61 @@ export class DocumentsService {
     try {
       await copyFile(sourcePath, destinationPath);
 
-      const workingCopy = await this.prisma.workingCopy.create({
-        data: {
-          documentId,
-          sourceVersionId: versionId,
-          createdById: userId,
-          originalFileName: sourceVersion.originalFileName,
-          storageKey,
-          mimeType: sourceVersion.mimeType,
-          fileSize: sourceVersion.fileSize,
-          checksumSha256: sourceVersion.checksumSha256,
-        },
-        select: {
-          id: true,
-          documentId: true,
-          sourceVersionId: true,
-          originalFileName: true,
-          mimeType: true,
-          fileSize: true,
-          status: true,
-          createdAt: true,
-        },
+      const workingCopy = await this.prisma.$transaction(async (tx) => {
+        // Lock dokumen agar tidak bersamaan dengan submit Approval.
+        const lockedDocument = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"
+    FROM "Document"
+    WHERE "id" = ${documentId}::uuid
+      AND "deletedAt" IS NULL
+    FOR UPDATE
+  `;
+
+        if (lockedDocument.length !== 1) {
+          throw new NotFoundException('Dokumen Master tidak ditemukan.');
+        }
+
+        // Periksa Approval aktif.
+        const activeApproval = await tx.approvalRequest.findFirst({
+          where: {
+            documentId,
+            status: 'IN_PROGRESS',
+          },
+          select: {
+            id: true,
+            workingCopyId: true,
+            submittedAt: true,
+          },
+        });
+
+        if (activeApproval) {
+          throw new ConflictException(
+            'Working Copy tidak dapat dibuat karena dokumen sedang dalam proses Approval.',
+          );
+        }
+
+        return tx.workingCopy.create({
+          data: {
+            documentId,
+            sourceVersionId: versionId,
+            createdById: userId,
+            originalFileName: sourceVersion.originalFileName,
+            storageKey,
+            mimeType: sourceVersion.mimeType,
+            fileSize: sourceVersion.fileSize,
+            checksumSha256: sourceVersion.checksumSha256,
+          },
+          select: {
+            id: true,
+            documentId: true,
+            sourceVersionId: true,
+            originalFileName: true,
+            mimeType: true,
+            fileSize: true,
+            status: true,
+            createdAt: true,
+          },
+        });
       });
 
       return {
@@ -2380,7 +2500,8 @@ export class DocumentsService {
       if (
         error instanceof NotFoundException ||
         error instanceof BadRequestException ||
-        error instanceof ForbiddenException
+        error instanceof ForbiddenException ||
+        error instanceof ConflictException
       ) {
         throw error;
       }
@@ -2542,10 +2663,12 @@ export class DocumentsService {
       throw new ForbiddenException('Akun tidak aktif.');
     }
 
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
 
     const isEnterpriseManager = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
@@ -3031,10 +3154,12 @@ export class DocumentsService {
       throw new NotFoundException('Pengguna tidak ditemukan.');
     }
 
-    const roleCodes = user.userRoles.map((userRole) => userRole.role.code);
+    const roleCodes = user.userRoles.map((userRole) =>
+      normalizeRoleCode(userRole.role.code),
+    );
 
     const hasEnterpriseAccess = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
@@ -3225,6 +3350,179 @@ export class DocumentsService {
         'Hanya Management yang dapat mengakses Document Monitoring.',
       );
     }
+  }
+
+  private async getDepartmentHeadContext(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        departmentId: true,
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            isActive: true,
+          },
+        },
+        userRoles: {
+          select: {
+            role: {
+              select: {
+                code: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
+    }
+
+    const isDepartmentHead = user.userRoles.some(
+      ({ role }) => normalizeRoleCode(role.code) === 'DEPARTMENT_HEAD',
+    );
+
+    if (!isDepartmentHead) {
+      throw new ForbiddenException(
+        'Hanya Kepala Bagian yang dapat mengakses laporan departemen.',
+      );
+    }
+
+    if (!user.departmentId || !user.department || !user.department.isActive) {
+      throw new ForbiddenException('Pengguna belum memiliki departemen aktif.');
+    }
+
+    return {
+      departmentId: user.department.id,
+      department: {
+        id: user.department.id,
+        code: user.department.code,
+        name: user.department.name,
+      },
+    };
+  }
+
+  // =====================================================
+  // DEPARTMENT REPORTS - DEPARTMENT HEAD
+  // =====================================================
+  async getDepartmentReports(userId: string) {
+    const context = await this.getDepartmentHeadContext(userId);
+
+    const documentWhere = {
+      departmentId: context.departmentId,
+      workspaceType: DocumentWorkspaceType.DEPARTMENT,
+      deletedAt: null,
+    };
+
+    const approvalWhere = {
+      document: {
+        departmentId: context.departmentId,
+        workspaceType: DocumentWorkspaceType.DEPARTMENT,
+        deletedAt: null,
+      },
+    };
+
+    const [totalDocuments, statusGroups, approvalGroups, recentDocuments] =
+      await Promise.all([
+        this.prisma.document.count({
+          where: documentWhere,
+        }),
+
+        this.prisma.document.groupBy({
+          by: ['status'],
+          where: documentWhere,
+          _count: {
+            _all: true,
+          },
+        }),
+
+        this.prisma.approvalRequest.groupBy({
+          by: ['status'],
+          where: approvalWhere,
+          _count: {
+            _all: true,
+          },
+        }),
+
+        this.prisma.document.findMany({
+          where: documentWhere,
+          orderBy: {
+            updatedAt: 'desc',
+          },
+          take: 10,
+          select: {
+            id: true,
+            documentNumber: true,
+            title: true,
+            status: true,
+            updatedAt: true,
+            documentType: {
+              select: {
+                name: true,
+              },
+            },
+            owner: {
+              select: {
+                fullName: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+    const documentStatusMap = new Map(
+      statusGroups.map((item) => [item.status, item._count._all]),
+    );
+
+    const approvalStatusMap = new Map(
+      approvalGroups.map((item) => [item.status, item._count._all]),
+    );
+
+    const activeDocuments =
+      totalDocuments -
+      (documentStatusMap.get(DocumentStatus.ARCHIVED) ?? 0) -
+      (documentStatusMap.get(DocumentStatus.OBSOLETE) ?? 0);
+
+    const obsoleteDocuments =
+      documentStatusMap.get(DocumentStatus.OBSOLETE) ?? 0;
+
+    const totalApprovalRequests = approvalGroups.reduce(
+      (total, item) => total + item._count._all,
+      0,
+    );
+
+    return {
+      department: context.department,
+
+      overview: {
+        totalDocuments,
+        activeDocuments,
+        obsoleteDocuments,
+      },
+
+      documents: {
+        byStatus: Object.values(DocumentStatus).map((status) => ({
+          status,
+          total: documentStatusMap.get(status) ?? 0,
+        })),
+      },
+
+      approvals: {
+        total: totalApprovalRequests,
+        inProgress:
+          approvalStatusMap.get(ApprovalRequestStatus.IN_PROGRESS) ?? 0,
+        approved: approvalStatusMap.get(ApprovalRequestStatus.APPROVED) ?? 0,
+        rejected: approvalStatusMap.get(ApprovalRequestStatus.REJECTED) ?? 0,
+        returned: approvalStatusMap.get(ApprovalRequestStatus.RETURNED) ?? 0,
+        cancelled: approvalStatusMap.get(ApprovalRequestStatus.CANCELLED) ?? 0,
+      },
+
+      recentDocuments,
+    };
   }
 
   // =====================================================
@@ -3523,10 +3821,12 @@ export class DocumentsService {
       throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
     }
 
-    const roleCodes = user.userRoles.map((userRole) => userRole.role.code);
+    const roleCodes = user.userRoles.map((userRole) =>
+      normalizeRoleCode(userRole.role.code),
+    );
 
     const canSelectDepartment = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     if (!canSelectDepartment) {
@@ -3596,10 +3896,12 @@ export class DocumentsService {
       throw new NotFoundException('Dokumen tidak ditemukan.');
     }
 
-    const roleCodes = actor.userRoles.map((userRole) => userRole.role.code);
+    const roleCodes = actor.userRoles.map((userRole) =>
+      normalizeRoleCode(userRole.role.code),
+    );
 
-    const sharingRole = roleCodes.includes('IT_SUPERADMIN')
-      ? 'IT_SUPERADMIN'
+    const sharingRole = roleCodes.includes('SUPERADMIN')
+      ? 'SUPERADMIN'
       : roleCodes.includes('DOCUMENT_CONTROL')
         ? 'DOCUMENT_CONTROL'
         : roleCodes.includes('MANAGEMENT')
@@ -3610,7 +3912,7 @@ export class DocumentsService {
               ? 'USER'
               : null;
     const isEnterpriseManager =
-      sharingRole === 'IT_SUPERADMIN' || sharingRole === 'DOCUMENT_CONTROL';
+      sharingRole === 'SUPERADMIN' || sharingRole === 'DOCUMENT_CONTROL';
 
     const isOwnerUser =
       roleCodes.includes('USER') &&
@@ -3669,8 +3971,10 @@ export class DocumentsService {
       userRoles: { role: { code: string } }[];
     },
   ) {
-    const recipientRoles = recipient.userRoles.map(({ role }) => role.code);
-    if (sharingRole === 'IT_SUPERADMIN' || sharingRole === 'DOCUMENT_CONTROL') {
+    const recipientRoles = recipient.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
+    if (sharingRole === 'SUPERADMIN' || sharingRole === 'DOCUMENT_CONTROL') {
       return recipientRoles.length > 0;
     }
     if (sharingRole === 'MANAGEMENT') {
@@ -4009,6 +4313,68 @@ export class DocumentsService {
     };
   }
 
+  async getSharedWithMe(userId: string, page = 1, limit = 10) {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 10));
+    const skip = (safePage - 1) * safeLimit;
+
+    const where = {
+      sharedWithUserId: userId,
+      revokedAt: null,
+      document: {
+        deletedAt: null,
+      },
+    };
+
+    const [shares, total] = await Promise.all([
+      this.prisma.documentShare.findMany({
+        where,
+        skip,
+        take: safeLimit,
+        orderBy: {
+          createdAt: 'desc',
+        },
+        include: {
+          document: {
+            select: {
+              id: true,
+              documentNumber: true,
+              title: true,
+              classification: true,
+              status: true,
+              workspaceType: true,
+            },
+          },
+          documentVersion: {
+            select: {
+              id: true,
+              majorVersion: true,
+              minorVersion: true,
+              createdAt: true,
+            },
+          },
+          sharedBy: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+        },
+      }),
+      this.prisma.documentShare.count({ where }),
+    ]);
+
+    return {
+      data: shares,
+      meta: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit),
+      },
+    };
+  }
+
   async revokeUserShare(
     documentId: string,
     versionId: string,
@@ -4144,9 +4510,11 @@ export class DocumentsService {
     if (!user?.isActive)
       throw new NotFoundException('Dokumen tidak ditemukan.');
 
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
     const hasEnterpriseAccess = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
     return {
       deletedAt: null,
@@ -4194,10 +4562,12 @@ export class DocumentsService {
       throw new NotFoundException('Dokumen tidak ditemukan.');
     }
 
-    const roleCodes = user.userRoles.map((userRole) => userRole.role.code);
+    const roleCodes = user.userRoles.map((userRole) =>
+      normalizeRoleCode(userRole.role.code),
+    );
 
     const hasEnterpriseAccess = roleCodes.some((code) =>
-      ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
+      ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(code),
     );
 
     const document = await this.prisma.document.findFirst({
@@ -4306,7 +4676,9 @@ export class DocumentsService {
               OR: [
                 { sharedToAllAt: { not: null } },
                 ...this.audienceVersionAccessWhere(
-                  access.user.userRoles.map(({ role }) => role.code),
+                  access.user.userRoles.map(({ role }) =>
+                    normalizeRoleCode(role.code),
+                  ),
                   access.user.departmentId,
                 ),
                 {
@@ -4372,7 +4744,7 @@ export class DocumentsService {
     let scope: 'ALL_USERS' | 'ROLE_SET' | 'DEPARTMENT_ROLE_SET';
     let audienceRoleCodes: string[];
     let departmentId: string | null = null;
-    if (roleCode === 'IT_SUPERADMIN' || roleCode === 'DOCUMENT_CONTROL') {
+    if (roleCode === 'SUPERADMIN' || roleCode === 'DOCUMENT_CONTROL') {
       scope = 'ALL_USERS';
       audienceRoleCodes = [];
     } else if (roleCode === 'MANAGEMENT') {
@@ -4477,7 +4849,7 @@ export class DocumentsService {
       userId,
       true,
     );
-    const elevated = ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(
+    const elevated = ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(
       access.sharingRole ?? '',
     );
     return this.prisma.$transaction(async (tx) => {
@@ -4518,7 +4890,9 @@ export class DocumentsService {
           versionId,
           grantId,
           scope: grant.scope,
-          audienceRoleCodes: grant.roles.map(({ role }) => role.code),
+          audienceRoleCodes: grant.roles.map(({ role }) =>
+            normalizeRoleCode(role.code),
+          ),
           departmentId: grant.departmentId,
         },
       });
@@ -4539,7 +4913,9 @@ export class DocumentsService {
       throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
     if (
       !actor.userRoles.some(({ role }) =>
-        ['IT_SUPERADMIN', 'DOCUMENT_CONTROL'].includes(role.code),
+        ['SUPERADMIN', 'DOCUMENT_CONTROL'].includes(
+          normalizeRoleCode(role.code),
+        ),
       )
     ) {
       throw new ForbiddenException(
@@ -4632,7 +5008,9 @@ export class DocumentsService {
                   OR: [
                     { sharedToAllAt: { not: null } },
                     ...this.audienceVersionAccessWhere(
-                      access.user.userRoles.map(({ role }) => role.code),
+                      access.user.userRoles.map(({ role }) =>
+                        normalizeRoleCode(role.code),
+                      ),
                       access.user.departmentId,
                     ),
                     {
@@ -4678,9 +5056,29 @@ export class DocumentsService {
       throw new NotFoundException('Dokumen tidak ditemukan.');
     }
 
+    const activeApproval = await this.prisma.approvalRequest.findFirst({
+      where: {
+        documentId: id,
+        status: 'IN_PROGRESS',
+      },
+      orderBy: {
+        submittedAt: 'desc',
+      },
+      select: {
+        id: true,
+        status: true,
+        workingCopyId: true,
+        submittedAt: true,
+      },
+    });
+
     return JSON.parse(
-      JSON.stringify(document, (_key, value) =>
-        typeof value === 'bigint' ? value.toString() : value,
+      JSON.stringify(
+        {
+          ...document,
+          activeApproval,
+        },
+        (_key, value) => (typeof value === 'bigint' ? value.toString() : value),
       ),
     );
   }
@@ -4698,8 +5096,10 @@ export class DocumentsService {
     if (!user || !user.isActive) {
       throw new ForbiddenException('Akun tidak aktif atau tidak ditemukan.');
     }
-    const roleCodes = user.userRoles.map(({ role }) => role.code);
-    const isITSuperAdmin = roleCodes.includes('IT_SUPERADMIN');
+    const roleCodes = user.userRoles.map(({ role }) =>
+      normalizeRoleCode(role.code),
+    );
+    const isITSuperAdmin = roleCodes.includes('SUPERADMIN');
     const isDocumentControl = roleCodes.includes('DOCUMENT_CONTROL');
     const isDepartmentHead = roleCodes.includes('DEPARTMENT_HEAD');
     if (!isITSuperAdmin && !isDocumentControl && !isDepartmentHead) {
@@ -4726,11 +5126,11 @@ export class DocumentsService {
     const canReadVersionManagement = user.userRoles.some(({ role }) =>
       [
         'USER',
-        'IT_SUPERADMIN',
+        'SUPERADMIN',
         'DOCUMENT_CONTROL',
         'DEPARTMENT_HEAD',
         'MANAGEMENT',
-      ].includes(role.code),
+      ].includes(normalizeRoleCode(role.code)),
     );
     if (!canReadVersionManagement) {
       throw new ForbiddenException(
@@ -4771,7 +5171,7 @@ export class DocumentsService {
         versions: {
           some: {
             OR: this.audienceVersionAccessWhere(
-              user.userRoles.map(({ role }) => role.code),
+              user.userRoles.map(({ role }) => normalizeRoleCode(role.code)),
               user.departmentId,
             ),
           },
@@ -4869,7 +5269,9 @@ export class DocumentsService {
                   OR: [
                     { sharedToAllAt: { not: null } },
                     ...this.audienceVersionAccessWhere(
-                      access.user.userRoles.map(({ role }) => role.code),
+                      access.user.userRoles.map(({ role }) =>
+                        normalizeRoleCode(role.code),
+                      ),
                       access.user.departmentId,
                     ),
                     {
@@ -4945,7 +5347,9 @@ export class DocumentsService {
               OR: [
                 { sharedToAllAt: { not: null } },
                 ...this.audienceVersionAccessWhere(
-                  access.user.userRoles.map(({ role }) => role.code),
+                  access.user.userRoles.map(({ role }) =>
+                    normalizeRoleCode(role.code),
+                  ),
                   access.user.departmentId,
                 ),
                 {

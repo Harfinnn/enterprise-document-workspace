@@ -1,0 +1,68 @@
+.DS_Store
+target/
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/coverage/
+fuzz/target/
+dist/
+# Both spellings on purpose. `node_modules/` matches only a DIRECTORY, so a
+# SYMLINK named node_modules slipped past it and was committed as a 120000 blob
+# pointing at one machine's absolute path. On CI that link dangles and the Pages
+# job dies in `tar: ./node_modules: File removed before we read it`.
+node_modules/
+node_modules
+.idea/
+.vscode/
+*.log
+
+# Claude Code local worktrees and session data
+# Agent-local state is ignored, but the checked-in repo SKILL (the working
+# contract every agent must load) is not — it is shared with the team.
+.claude/*
+!.claude/skills/
+.claude/worktrees/
+
+# Local-only fidelity-probe docs (not redistributable; kept out of the repo)
+/fixtures/corpus/Class notes.docx
+/fixtures/corpus/Medical-In...orm.docx
+/fixtures/corpus/SDS_ANTI-T..._ZH.docx
+/fixtures/corpus/Sample Document.docx
+/fixtures/corpus/demo.docx
+
+# Provisioned (NOT committed) document font faces.
+#
+# `webapp/assets/fonts/script/` holds two kinds of file. The 20 faces beside
+# them ARE committed and must stay tracked — the 14 small script faces and the
+# 6 named Latin variable faces every editor load fetches. These four are 51.8 MB
+# together — three CJK regions and the colour-emoji face — and are fetched into
+# a deployment's own origin by `webapp/tools/provision-script-fonts.mjs`.
+#
+# They are listed by exact name rather than by a glob so the committed faces in
+# the same directory cannot be swept out by accident, and so a `git add -A` run
+# in a provisioned worktree cannot add 59 MB of fonts that nobody notices in a
+# diff. `webapp/tests/web_fonts.test.mjs` asserts this list and the manifest
+# agree, so adding a mirrored face without ignoring it fails the build.
+/webapp/assets/fonts/script/NotoSansCJKjp-Regular.otf
+/webapp/assets/fonts/script/NotoSansCJKkr-Regular.otf
+/webapp/assets/fonts/script/NotoSansCJKsc-Regular.otf
+/webapp/assets/fonts/script/Noto-COLRv1.ttf
+
+# Competitor source read for competitive analysis, never vendored.
+#
+# ONLYOFFICE is AGPL-3.0-only and this project is Apache-2.0, so its source must
+# never enter this repository's history — `SKILL` §7. It is cloned here so lanes
+# can cite real identifiers instead of guessing, which is the whole point: a
+# brief that asks for citations from a source nobody can open invites invented
+# ones, and a fabricated competitive claim is the worst defect this repo ships
+# (`fidelity.html` carried fabricated claims twice).
+#
+# Clone with:
+#   git clone --depth 1 https://github.com/ONLYOFFICE/sdkjs reference/sdkjs
+#   git clone --depth 1 https://github.com/ONLYOFFICE/web-apps reference/web-apps
+# Anchored to the root: unanchored, it also matched `webapp/reference/`, the
+# generated reference pages, so a newly published page was left out of the
+# commit while `build-doc-pages --check` expected it.
+/reference/
+
+# The wasm render bench is outside the workspace; its lock is local only (docs/179 §2).
+/benchmarks/render-wasm/Cargo.lock

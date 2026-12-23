@@ -1,13 +1,11 @@
-
 import { useState } from "react";
 import { X, UserPlus, Loader2 } from "lucide-react";
 
-import type {
-  ManagedDepartment,
-  ManagedRole,
-} from "./user-management.types";
+import type { ManagedDepartment, ManagedRole } from "./user-management.types";
 
 import type { CreateUserPayload } from "./user-management.service";
+import { isSuperadminRoleCode } from "../role-code";
+import { CustomSelect } from "../../ui/CustomSelect";
 
 interface UserCreateProps {
   departments: ManagedDepartment[];
@@ -33,7 +31,7 @@ export default function UserCreate({
   const [roleId, setRoleId] = useState("");
 
   const availableRoles = roles.filter(
-    (role) => role.code !== "IT_SUPERADMIN",
+    (role) => !isSuperadminRoleCode(role.code),
   );
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -144,21 +142,20 @@ export default function UserCreate({
               Department <span className="text-red-500">*</span>
             </label>
 
-            <select
+            <CustomSelect
               value={departmentId}
-              onChange={(event) => setDepartmentId(event.target.value)}
-              required
+              onChange={setDepartmentId}
+              placeholder="Select department"
               disabled={loading}
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10 disabled:bg-slate-50"
-            >
-              <option value="">Select department</option>
-
-              {departments.map((department) => (
-                <option key={department.id} value={department.id}>
-                  {department.name}
-                </option>
-              ))}
-            </select>
+              required
+              searchable
+              searchPlaceholder="Cari department..."
+              emptyText="Department tidak ditemukan"
+              options={departments.map((department) => ({
+                value: department.id,
+                label: department.name,
+              }))}
+            />
           </div>
 
           {/* Role */}
@@ -167,21 +164,20 @@ export default function UserCreate({
               Role <span className="text-red-500">*</span>
             </label>
 
-            <select
+            <CustomSelect
               value={roleId}
-              onChange={(event) => setRoleId(event.target.value)}
-              required
+              onChange={setRoleId}
+              placeholder="Select role"
               disabled={loading}
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10 disabled:bg-slate-50"
-            >
-              <option value="">Select role</option>
-
-              {availableRoles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
+              required
+              searchable
+              searchPlaceholder="Cari role..."
+              emptyText="Role tidak ditemukan"
+              options={availableRoles.map((role) => ({
+                value: role.id,
+                label: role.name,
+              }))}
+            />
           </div>
 
           {/* Footer */}

@@ -4,9 +4,10 @@ import {
   ShieldCheck,
   Save,
   Loader2,
-  Check,
   AlertCircle,
 } from "lucide-react";
+
+import { toast } from "sonner";
 
 interface Permission {
   id: string;
@@ -45,7 +46,6 @@ export default function PermissionMatrix({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   const token = sessionStorage.getItem("edw_access_token");
 
@@ -149,7 +149,6 @@ export default function PermissionMatrix({
     try {
       setSaving(true);
       setError("");
-      setSuccess("");
 
       const response = await fetch(
         `${API_URL}/access-control/roles/${role.id}/permissions`,
@@ -168,7 +167,7 @@ export default function PermissionMatrix({
         throw new Error(result.message || "Gagal menyimpan permission.");
       }
 
-      setSuccess("Permission berhasil diperbarui.");
+      toast.success("Permission berhasil diperbarui.");
       onSaved();
     } catch (err) {
       setError(
@@ -261,13 +260,6 @@ export default function PermissionMatrix({
         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <AlertCircle size={18} className="mt-0.5 shrink-0" />
           {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-          <Check size={18} />
-          {success}
         </div>
       )}
 

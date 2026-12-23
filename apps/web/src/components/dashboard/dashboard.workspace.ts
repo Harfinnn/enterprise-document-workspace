@@ -5,12 +5,12 @@ import type {
 } from "./dashboard.types";
 
 const workspaceConfig: Record<WorkspaceRole, WorkspaceRoleConfig> = {
-  IT_SUPERADMIN: {
+  SUPERADMIN: {
     workspace: {
       type: "system",
       title: "System Administration",
       description: "Manage and monitor the EDW platform.",
-      role: "IT_SUPERADMIN",
+      role: "SUPERADMIN",
     },
     defaultMenu: "overview",
   },

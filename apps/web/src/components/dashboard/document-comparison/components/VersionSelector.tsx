@@ -1,4 +1,5 @@
 import type { ComparisonVersion } from "../document-comparison.types";
+import { CustomSelect } from "../../../ui/CustomSelect";
 
 interface VersionSelectorProps {
   label: string;
@@ -26,27 +27,25 @@ export default function VersionSelector({
   const selected = versions.find((version) => version.id === value);
   return (
     <label className="block min-w-0">
-      <span className="mb-2 block text-sm font-semibold text-[#071B2B]">{label}</span>
-      <select
+      <span className="mb-2 block text-sm font-semibold text-[#071B2B]">
+        {label}
+      </span>
+      <CustomSelect
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-[#071B2B] outline-none focus:border-[#167D8D] focus:ring-2 focus:ring-[#167D8D]/15"
-      >
-        <option value="">Pilih versi</option>
-        {versions.map((version) => (
-          <option
-            key={version.id}
-            value={version.id}
-            disabled={version.id === disabledVersionId}
-          >
-            {version.label} · {version.originalFileName} · {formatDate(version.createdAt)}
-            {version.comparisonSupported ? "" : " · format belum didukung"}
-          </option>
-        ))}
-      </select>
+        onChange={onChange}
+        placeholder="Pilih versi"
+        options={versions.map((version) => ({
+          value: version.id,
+          label: `${version.label} · ${version.originalFileName} · ${formatDate(version.createdAt)}${
+            version.comparisonSupported ? "" : " · format belum didukung"
+          }`,
+          disabled: version.id === disabledVersionId,
+        }))}
+      />
       {selected && (
         <span className="mt-1.5 block truncate text-xs text-slate-500">
-          Diunggah oleh {selected.uploadedBy.fullName} · {selected.originalFileName}
+          Diunggah oleh {selected.uploadedBy.fullName} ·{" "}
+          {selected.originalFileName}
         </span>
       )}
     </label>

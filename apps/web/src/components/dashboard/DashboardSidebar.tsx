@@ -1,4 +1,10 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { io } from "socket.io-client";
+
+import {
+  NotificationsService,
+  getNotificationsSocketUrl,
+} from "../../services/notifications/notifications.service";
 import { X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 import { getNavigationForUser } from "./dashboard.navigation";
@@ -48,11 +54,12 @@ const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
+    label: "Signature",
+    keys: ["signature-management"],
+  },
+  {
     label: "Executive Insights",
-    keys: [
-      "organizational-insights",
-      "document-monitoring",
-    ],
+    keys: ["organizational-insights", "document-monitoring"],
   },
   {
     label: "Department",
@@ -77,6 +84,73 @@ export default function DashboardSidebar({
     user.roles.map((role) => role.code),
     user.permissions,
   );
+
+  const [approvalUnreadCount, setApprovalUnreadCount] = useState(0);
+
+  const fetchApprovalUnreadCount = useCallback(async (): Promise<
+    number | null
+  > => {
+    try {
+      return await NotificationsService.getApprovalUnreadCount();
+    } catch (error) {
+      console.error("Failed to load approval unread count:", error);
+
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const updateApprovalCount = () => {
+      void fetchApprovalUnreadCount().then((count) => {
+        if (isMounted && count !== null) {
+          setApprovalUnreadCount(count);
+        }
+      });
+    };
+
+    // Ambil jumlah awal secara asynchronous
+    updateApprovalCount();
+
+    // Sinkronisasi ketika NotificationCenter mengubah status baca
+    window.addEventListener(
+      "edw:approval-notifications-updated",
+      updateApprovalCount,
+    );
+
+    const token = sessionStorage.getItem("edw_access_token");
+
+    let socket: ReturnType<typeof io> | null = null;
+
+    if (token) {
+      socket = io(`${getNotificationsSocketUrl()}/notifications`, {
+        auth: { token },
+        transports: ["websocket"],
+        reconnection: true,
+      });
+
+      socket.on("connect", updateApprovalCount);
+
+      socket.on("notification:new", (notification: { type?: string }) => {
+        if (notification.type === "DOCUMENT_APPROVAL_REQUEST") {
+          updateApprovalCount();
+        }
+      });
+    }
+
+    return () => {
+      isMounted = false;
+
+      window.removeEventListener(
+        "edw:approval-notifications-updated",
+        updateApprovalCount,
+      );
+
+      socket?.removeAllListeners();
+      socket?.disconnect();
+    };
+  }, [fetchApprovalUnreadCount]);
 
   const groupedNavigation = navigationGroups
     .map((group) => ({
@@ -137,6 +211,19 @@ export default function DashboardSidebar({
         <span className={sidebarCollapsed ? "truncate lg:hidden" : "truncate"}>
           {item.label}
         </span>
+
+        {item.key === "approval-inbox" && approvalUnreadCount > 0 && (
+          <span
+            className={`ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold leading-none text-white shadow-sm ${
+              sidebarCollapsed
+                ? "lg:absolute lg:right-0 lg:top-0 lg:ml-0 lg:-translate-y-1/3 lg:translate-x-1/3"
+                : ""
+            }`}
+            aria-label={`${approvalUnreadCount} notifikasi approval belum dibaca`}
+          >
+            {approvalUnreadCount > 99 ? "99+" : approvalUnreadCount}
+          </span>
+        )}
       </button>
     );
   };

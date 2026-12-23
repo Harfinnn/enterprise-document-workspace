@@ -16,6 +16,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { apiFetch } from "../../../services/api";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
+import DatePicker from "../../ui/DatePicker";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -170,6 +172,11 @@ const statusText: Record<string, string> = {
   RETURNED: "Dikembalikan",
   CANCELLED: "Dibatalkan",
 };
+
+const statusOptions: SelectOption[] = [
+  { value: "ALL", label: "Semua Status" },
+  ...Object.entries(statusText).map(([value, label]) => ({ value, label })),
+];
 
 const actionText: Record<string, string> = {
   APPROVE: "Menyetujui Pengajuan",
@@ -920,21 +927,17 @@ export default function ApprovalHistory() {
 
           {/* STATUS */}
 
-          <select
+          <CustomSelect
+            ariaLabel="Filter status riwayat approval"
+            placeholder="Semua Status"
+            options={statusOptions}
             value={status}
-            onChange={(event) => {
+            onChange={(nextValue) => {
               setPage(1);
-              setStatus(event.target.value);
+              setStatus(nextValue);
             }}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-          >
-            <option value="ALL">Semua Status</option>
-            {Object.entries(statusText).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            triggerClassName="rounded-lg"
+          />
 
           {/* WORKFLOW */}
 
@@ -954,15 +957,14 @@ export default function ApprovalHistory() {
             <label className="mb-1.5 block text-xs font-medium text-slate-500">
               Dari Tanggal Pengajuan
             </label>
-            <input
-              type="date"
+            <DatePicker
               value={fromDate}
               max={toDate || undefined}
-              onChange={(event) => {
+              onChange={(value: string) => {
                 setPage(1);
-                setFromDate(event.target.value);
+                setFromDate(value);
               }}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
+              clearable
             />
           </div>
 
@@ -972,15 +974,14 @@ export default function ApprovalHistory() {
             <label className="mb-1.5 block text-xs font-medium text-slate-500">
               Sampai Tanggal Pengajuan
             </label>
-            <input
-              type="date"
+            <DatePicker
               value={toDate}
               min={fromDate || undefined}
-              onChange={(event) => {
+              onChange={(value: string) => {
                 setPage(1);
-                setToDate(event.target.value);
+                setToDate(value);
               }}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
+              clearable
             />
           </div>
         </div>

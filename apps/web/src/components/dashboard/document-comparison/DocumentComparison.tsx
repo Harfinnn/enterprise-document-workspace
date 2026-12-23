@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import type { DashboardUser } from "../dashboard.types";
+import { normalizeRoleCode } from "../role-code";
 import ComparisonSummary from "./components/ComparisonSummary";
 import ComparisonViewer from "./components/ComparisonViewer";
 import VersionSelector from "./components/VersionSelector";
@@ -41,7 +42,7 @@ function formatDate(value: string) {
 
 export default function DocumentComparison({ user, fixedDocument, onBack }: DocumentComparisonProps) {
   const authorizedRole = user.roles.some(({ code }) =>
-    ["IT_SUPERADMIN", "DOCUMENT_CONTROL", "DEPARTMENT_HEAD"].includes(code),
+    ["SUPERADMIN", "DOCUMENT_CONTROL", "DEPARTMENT_HEAD"].includes(normalizeRoleCode(code)),
   );
   const hasPermission = user.permissions.includes("document.version.read");
 

@@ -10,18 +10,82 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
+import { createHostClient } from "../../../../../../opendoc/packages/opendoc-embed/src/host_client.mjs";
+import { generateSignatureQrDataUrl } from "../../../services/signature/signature-qr.util";
+import { SignatureRequestService } from "../../../services/signature/signature.service";
+import { CustomSelect } from "../../ui/CustomSelect";
+import DatePicker from "../../ui/DatePicker";
+
+interface SigningWorkspaceStatus {
+  workspaceId: string;
+  signatureRequestId: string;
+  sourceVersionId: string;
+  status: string;
+  currentRevision: number;
+  currentChecksum: string | null;
+  lockedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+
+  activeSigner: {
+    signerId: string;
+    signerUserId: string;
+    stepOrder: number | null;
+    status: string;
+  } | null;
+
+  canEdit: boolean;
+
+  signers: Array<{
+    signerId: string;
+    signerUserId: string;
+    stepOrder: number | null;
+    status: string;
+  }>;
+
+  qrPlacements: Array<{
+    signerId: string;
+    stepOrder: number | null;
+    state: string;
+    floatingObjectId: string | null;
+    profileVerificationIdentifier: string | null;
+    placedAtRevision: number | null;
+    placedAtChecksum: string | null;
+  }>;
+}
+
 interface DocumentPreviewProps {
   documentId: string;
-  versionId: string;
+  versionId?: string;
+  signatureSnapshotRequestId?: string;
+  signingRequestId?: string;
   fileName: string;
   documentName?: string;
   mimeType: string;
   mode?: "preview" | "edit";
+  disablePrint?: boolean;
+  workingCopyId?: string;
   temporaryCopyId?: string;
   lockToken?: string;
   canSubmitRevision?: boolean;
   canEditWorkingCopy?: boolean;
+  allowApprovalSubmit?: boolean;
+  returnedRevision?: {
+    documentDate: string | null;
+    expiredAt: string | null;
+    revisionType: string | null;
+    changeNotes: string | null;
+  };
+  onResubmitted?: (approvalRequestId: string) => void;
   isDocumentControl?: boolean;
+  activeApproval?: {
+    id: string;
+    status: "IN_PROGRESS";
+    workingCopyId: string | null;
+    submittedAt: string;
+  } | null;
   onPublished?: () => void;
   onClose: () => void;
 }
@@ -33,18 +97,36 @@ const OPENDOC_URL =
   import.meta.env.VITE_OPENDOC_EDITOR_URL ||
   "http://localhost:8099/editor.html";
 
+const SIGNING_DOCX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+async function fingerprintArrayBuffer(value: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", value);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export default function DocumentPreview({
   documentId,
   versionId,
+  signatureSnapshotRequestId,
+  signingRequestId,
   fileName,
   documentName = fileName,
   mimeType,
   mode = "preview",
+  disablePrint = false,
+  workingCopyId,
   temporaryCopyId,
   lockToken,
   canSubmitRevision = false,
   canEditWorkingCopy = false,
+  allowApprovalSubmit = true,
+  returnedRevision,
+  onResubmitted,
   isDocumentControl = false,
+  activeApproval = null,
   onPublished,
   onClose,
 }: DocumentPreviewProps) {
@@ -53,12 +135,25 @@ export default function DocumentPreview({
   const [fileBuffer, setFileBuffer] = useState<ArrayBuffer | null>(null);
   const [lockError, setLockError] = useState<string | null>(null);
 
+  const [signingWorkspace, setSigningWorkspace] =
+    useState<SigningWorkspaceStatus | null>(null);
+
+  const [signingWorkspaceLoading, setSigningWorkspaceLoading] = useState(false);
+
+  const [signingWorkspaceError, setSigningWorkspaceError] = useState<
+    string | null
+  >(null);
+
+  const [isInsertingSigningQr, setIsInsertingSigningQr] = useState(false);
+
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [isDraftSaved, setIsDraftSaved] = useState(false);
 
   const [savedWorkingCopyId, setSavedWorkingCopyId] = useState<string | null>(
     null,
   );
+  const currentWorkingCopyId = workingCopyId ?? savedWorkingCopyId;
 
   const [showUnsavedChangesDialog, setShowUnsavedChangesDialog] =
     useState(false);
@@ -83,11 +178,36 @@ export default function DocumentPreview({
   const [showRequestDetails, setShowRequestDetails] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const hostClientRef = useRef<ReturnType<typeof createHostClient> | null>(
+    null,
+  );
+
+  const setEditorFrame = (node: HTMLIFrameElement | null) => {
+    if (iframeRef.current === node) return;
+
+    hostClientRef.current?.dispose();
+    hostClientRef.current = null;
+    iframeRef.current = node;
+
+    if (!node) return;
+
+    hostClientRef.current = createHostClient({
+      frame: node,
+      editorOrigin,
+      view: window,
+    });
+  };
+
   const requestIdRef = useRef<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const saveRequestIdRef = useRef<string | null>(null);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const signingSaveAttemptRef = useRef<{
+    fingerprint: string;
+    idempotencyKey: string;
+    expectedRevision: number;
+  } | null>(null);
 
   const dirtyCheckRequestIdRef = useRef<string | null>(null);
   const dirtyCheckTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -95,18 +215,108 @@ export default function DocumentPreview({
   );
   const dirtyCheckPurposeRef = useRef<"close" | "submit" | null>(null);
   const dirtyCheckResolveRef = useRef<((dirty: boolean) => void) | null>(null);
-  const saveDraftHandlerRef = useRef<() => void>(() => {});
+  const saveDraftHandlerRef = useRef<() => Promise<boolean>>(() =>
+    Promise.resolve(false),
+  );
+  const saveOutcomeResolveRef = useRef<((saved: boolean) => void) | null>(null);
 
   const closeAfterSaveRef = useRef(false);
   const submittedRef = useRef(false);
   const submissionPendingRef = useRef(false);
 
+  const isSigningMode = Boolean(signingRequestId);
+
+  useEffect(() => {
+    if (!isSigningMode || !signingRequestId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    const loadSigningWorkspace = async () => {
+      try {
+        setSigningWorkspaceLoading(true);
+        setSigningWorkspaceError(null);
+
+        const response = await apiFetch(
+          `${API_URL}/signature-requests/${encodeURIComponent(
+            signingRequestId,
+          )}/working-copy`,
+          {
+            method: "GET",
+            signal: controller.signal,
+          },
+        );
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(
+            result?.message || "Gagal mengambil Signing Working Copy Status.",
+          );
+        }
+
+        if (!result?.data) {
+          throw new Error("Data Signing Working Copy tidak valid.");
+        }
+
+        if (active) {
+          setSigningWorkspace(result.data);
+        }
+      } catch (err) {
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
+
+        setSigningWorkspace(null);
+        setSigningWorkspaceError(
+          err instanceof Error
+            ? err.message
+            : "Gagal mengambil Signing Working Copy Status.",
+        );
+      } finally {
+        if (active) {
+          setSigningWorkspaceLoading(false);
+        }
+      }
+    };
+
+    void loadSigningWorkspace();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isSigningMode, signingRequestId]);
+
+  const activeQrPlacement =
+    signingWorkspace?.canEdit && signingWorkspace.activeSigner
+      ? signingWorkspace.qrPlacements.find(
+          (placement) =>
+            placement.signerId === signingWorkspace.activeSigner?.signerId,
+        )
+      : undefined;
+
+  const canInsertSigningQr = Boolean(
+    signingWorkspace?.canEdit &&
+    activeQrPlacement?.floatingObjectId &&
+    activeQrPlacement?.profileVerificationIdentifier,
+  );
+
   const editorUrl = new URL(OPENDOC_URL);
 
-  editorUrl.searchParams.set("mode", mode === "edit" ? "edit" : "readonly");
+  editorUrl.searchParams.set(
+    "mode",
+    isSigningMode ? "edit" : mode === "edit" ? "edit" : "readonly",
+  );
 
-  if (mode === "edit") {
+  if (isSigningMode) {
+    editorUrl.searchParams.set("can", "-download,-autosave,-print");
+  } else if (mode === "edit") {
     editorUrl.searchParams.set("can", "-save,-download,-autosave,-print");
+  } else if (disablePrint) {
+    editorUrl.searchParams.set("can", "-print");
   } else {
     editorUrl.searchParams.delete("can");
   }
@@ -145,14 +355,30 @@ export default function DocumentPreview({
           throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
         }
 
-        const fileUrl =
-          mode === "edit"
-            ? `${API_URL}/documents/${documentId}/temporary-working-copies/${temporaryCopyId}/file`
-            : `${API_URL}/documents/${documentId}/versions/${versionId}/preview`;
+        const fileUrl = isSigningMode
+          ? `${API_URL}/signature-requests/${encodeURIComponent(signingRequestId!)}/working-copy/docx`
+          : mode === "edit"
+            ? workingCopyId
+              ? `${API_URL}/documents/${documentId}/working-copies/${workingCopyId}/file`
+              : `${API_URL}/documents/${documentId}/temporary-working-copies/${temporaryCopyId}/file`
+            : signatureSnapshotRequestId
+              ? `${API_URL}/signature-requests/${encodeURIComponent(signatureSnapshotRequestId)}/snapshot`
+              : versionId
+                ? `${API_URL}/documents/${documentId}/versions/${versionId}/preview`
+                : null;
 
-        if (mode === "edit" && (!temporaryCopyId || !lockToken)) {
+        if (!fileUrl) {
+          throw new Error("Versi dokumen untuk preview tidak ditemukan.");
+        }
+
+        if (
+          !isSigningMode &&
+          mode === "edit" &&
+          !workingCopyId &&
+          (!temporaryCopyId || !lockToken)
+        ) {
           throw new Error(
-            "Temporary Working Copy ID atau Lock Token tidak ditemukan.",
+            "Working Copy atau Temporary Working Copy ID dan Lock Token tidak ditemukan.",
           );
         }
 
@@ -208,15 +434,27 @@ export default function DocumentPreview({
       active = false;
       controller.abort();
     };
-  }, [documentId, versionId, isSupported, mode, temporaryCopyId, lockToken]);
+  }, [
+    documentId,
+    versionId,
+    signatureSnapshotRequestId,
+    signingRequestId,
+    isSigningMode,
+    isSupported,
+    mode,
+    workingCopyId,
+    temporaryCopyId,
+    lockToken,
+  ]);
 
   // Extend Edit Lock every 5 minutes while editing.
   useEffect(() => {
     if (
       mode !== "edit" ||
+      !!workingCopyId ||
       !temporaryCopyId ||
       !lockToken ||
-      savedWorkingCopyId
+      currentWorkingCopyId
     ) {
       return;
     }
@@ -303,11 +541,25 @@ export default function DocumentPreview({
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [documentId, mode, temporaryCopyId, lockToken, savedWorkingCopyId]);
+  }, [
+    documentId,
+    mode,
+    workingCopyId,
+    temporaryCopyId,
+    lockToken,
+    currentWorkingCopyId,
+  ]);
 
   const closeAndCancelTemporaryCopy = async () => {
+    // Returned Working Copies are persistent records and must not be sent to
+    // the Temporary Working Copy cancellation endpoint.
+    if (workingCopyId) {
+      onClose();
+      return;
+    }
+
     // Temporary Working Copy sudah menjadi Working Copy permanen.
-    if (savedWorkingCopyId) {
+    if (currentWorkingCopyId) {
       onClose();
       return;
     }
@@ -455,7 +707,11 @@ export default function DocumentPreview({
       if (!message || typeof message !== "object") return;
 
       if (message.type === "edw.document.save-request") {
-        if (mode === "edit" && !submittedRef.current) {
+        if (
+          (mode === "edit" || isSigningMode) &&
+          !submittedRef.current &&
+          !submissionPendingRef.current
+        ) {
           saveDraftHandlerRef.current();
         }
         return;
@@ -497,12 +753,6 @@ export default function DocumentPreview({
 
         const saveFile = async () => {
           try {
-            if (mode !== "edit" || !temporaryCopyId || !lockToken) {
-              throw new Error(
-                "Temporary Working Copy atau Lock Token tidak ditemukan.",
-              );
-            }
-
             if (!(message.buffer instanceof ArrayBuffer)) {
               throw new Error("Data hasil edit dari OpenDoc tidak valid.");
             }
@@ -513,6 +763,122 @@ export default function DocumentPreview({
 
             if (message.buffer.byteLength > 64 * 1024 * 1024) {
               throw new Error("Ukuran file melebihi batas 64 MB.");
+            }
+
+            if (isSigningMode) {
+              if (
+                !signingRequestId ||
+                !signingWorkspace?.canEdit ||
+                signingWorkspace.status !== "OPEN"
+              ) {
+                throw new Error(
+                  "Signing Working Copy tidak terbuka untuk diedit oleh signer aktif.",
+                );
+              }
+
+              const exportedName =
+                typeof message.name === "string" && message.name.trim()
+                  ? message.name.trim()
+                  : fileName;
+              const docxFileName = exportedName.toLowerCase().endsWith(".docx")
+                ? exportedName
+                : `${exportedName.replace(/\.[^.]+$/, "")}.docx`;
+              const savedFile = new File([message.buffer], docxFileName, {
+                type: SIGNING_DOCX_MIME_TYPE,
+              });
+
+              const fingerprint = `${signingRequestId}:${docxFileName}:${await fingerprintArrayBuffer(message.buffer)}`;
+              const isRetry =
+                signingSaveAttemptRef.current?.fingerprint === fingerprint;
+              const idempotencyKey = isRetry
+                ? signingSaveAttemptRef.current!.idempotencyKey
+                : crypto.randomUUID();
+              const expectedRevision = isRetry
+                ? signingSaveAttemptRef.current!.expectedRevision
+                : signingWorkspace.currentRevision;
+              if (!isRetry) {
+                signingSaveAttemptRef.current = {
+                  fingerprint,
+                  idempotencyKey,
+                  expectedRevision,
+                };
+              }
+
+              const saved =
+                await SignatureRequestService.saveWorkingCopyRevision(
+                  signingRequestId,
+                  savedFile,
+                  expectedRevision,
+                  idempotencyKey,
+                );
+              const savedRevision = saved?.revision;
+              if (!Number.isSafeInteger(savedRevision) || savedRevision < 0) {
+                throw new Error(
+                  "Server menerima file tetapi nomor revision tidak valid pada respons.",
+                );
+              }
+
+              setSigningWorkspace((current) =>
+                current
+                  ? {
+                      ...current,
+                      currentRevision: Math.max(
+                        current.currentRevision,
+                        savedRevision,
+                      ),
+                      currentChecksum:
+                        savedRevision >= current.currentRevision &&
+                        typeof saved.checksumSha256 === "string"
+                          ? saved.checksumSha256
+                          : current.currentChecksum,
+                    }
+                  : current,
+              );
+              saveOutcomeResolveRef.current?.(true);
+              saveOutcomeResolveRef.current = null;
+
+              iframeRef.current?.contentWindow?.postMessage(
+                {
+                  type: "edw.document.save.success",
+                  requestId: message.requestId,
+                },
+                editorOrigin,
+              );
+
+              try {
+                const statusResponse = await apiFetch(
+                  `${API_URL}/signature-requests/${encodeURIComponent(
+                    signingRequestId,
+                  )}/working-copy`,
+                  { method: "GET" },
+                );
+                const statusResult = await statusResponse
+                  .json()
+                  .catch(() => null);
+                if (!statusResponse.ok || !statusResult?.data) {
+                  throw new Error(
+                    statusResult?.message ||
+                      "Status Working Copy tidak dapat dimuat ulang.",
+                  );
+                }
+                setSigningWorkspace(statusResult.data);
+                toast.success(`Revision ${savedRevision} berhasil disimpan.`);
+              } catch {
+                toast.warning(`Revision ${savedRevision} tersimpan.`, {
+                  description:
+                    "Status terbaru belum dapat dimuat. Tutup lalu buka kembali dokumen untuk menyegarkannya.",
+                });
+              }
+              return;
+            }
+
+            if (
+              mode !== "edit" ||
+              (!currentWorkingCopyId && (!temporaryCopyId || !lockToken))
+            ) {
+              throw new Error(
+                "Working Copy atau Temporary Working Copy ID dan Lock Token tidak ditemukan.",
+              );
             }
 
             const savedFile = new File(
@@ -526,13 +892,16 @@ export default function DocumentPreview({
               },
             );
 
+            const targetWorkingCopyId = currentWorkingCopyId;
             const formData = new FormData();
             formData.append("file", savedFile);
-            formData.append("lockToken", lockToken);
+            if (!targetWorkingCopyId && lockToken) {
+              formData.append("lockToken", lockToken);
+            }
 
             const response = await apiFetch(
-              savedWorkingCopyId
-                ? `${API_URL}/documents/${documentId}/working-copies/${savedWorkingCopyId}`
+              targetWorkingCopyId
+                ? `${API_URL}/documents/${documentId}/working-copies/${targetWorkingCopyId}`
                 : `${API_URL}/documents/${documentId}/temporary-working-copies/${temporaryCopyId}`,
               { method: "PUT", body: formData },
             );
@@ -545,8 +914,8 @@ export default function DocumentPreview({
               );
             }
 
-            let newWorkingCopyId = savedWorkingCopyId;
-            if (!savedWorkingCopyId) {
+            let newWorkingCopyId = targetWorkingCopyId;
+            if (!targetWorkingCopyId) {
               const finalizeResponse = await apiFetch(
                 `${API_URL}/documents/${documentId}/temporary-working-copies/${temporaryCopyId}/save-draft`,
                 {
@@ -574,6 +943,8 @@ export default function DocumentPreview({
             }
 
             setSavedWorkingCopyId(newWorkingCopyId);
+            saveOutcomeResolveRef.current?.(true);
+            saveOutcomeResolveRef.current = null;
 
             // Beri tahu OpenDoc bahwa Working Copy berhasil disimpan.
             iframeRef.current?.contentWindow?.postMessage(
@@ -584,17 +955,57 @@ export default function DocumentPreview({
               editorOrigin,
             );
 
-            setSaveMessage("Draft berhasil disimpan.");
+            setSaveMessage(null);
+            setIsDraftSaved(true);
+            toast.success("Draft berhasil disimpan.");
 
             if (closeAfterSaveRef.current) {
               closeAfterSaveRef.current = false;
               onClose();
             }
           } catch (err) {
-            const errorMessage =
+            saveOutcomeResolveRef.current?.(false);
+            saveOutcomeResolveRef.current = null;
+            const errorDetail =
               err instanceof Error
                 ? err.message
                 : "Terjadi kesalahan saat menyimpan Draft.";
+            const errorMessage = isSigningMode
+              ? `Gagal menyimpan Signing Working Copy: ${errorDetail}`
+              : errorDetail;
+
+            if (
+              isSigningMode &&
+              err instanceof Error &&
+              "status" in err &&
+              typeof err.status === "number" &&
+              err.status >= 400 &&
+              err.status < 500
+            ) {
+              // A definitive HTTP rejection did not commit this save. A
+              // refreshed revision must be retried with a new idempotency key.
+              signingSaveAttemptRef.current = null;
+            }
+
+            if (isSigningMode && signingRequestId) {
+              try {
+                const statusResponse = await apiFetch(
+                  `${API_URL}/signature-requests/${encodeURIComponent(
+                    signingRequestId,
+                  )}/working-copy`,
+                  { method: "GET" },
+                );
+                const statusResult = await statusResponse
+                  .json()
+                  .catch(() => null);
+                if (statusResponse.ok && statusResult?.data) {
+                  setSigningWorkspace(statusResult.data);
+                }
+              } catch {
+                // Keep the exported DOCX open in OpenDoc and preserve the
+                // original save error if a refresh also fails.
+              }
+            }
 
             // Beri tahu OpenDoc bahwa penyimpanan gagal.
             iframeRef.current?.contentWindow?.postMessage(
@@ -616,6 +1027,30 @@ export default function DocumentPreview({
         };
 
         void saveFile();
+        return;
+      }
+
+      if (
+        message.type === "edw.document.error" &&
+        message.requestId === saveRequestIdRef.current
+      ) {
+        saveOutcomeResolveRef.current?.(false);
+        saveOutcomeResolveRef.current = null;
+        if (saveTimeoutRef.current) {
+          clearTimeout(saveTimeoutRef.current);
+          saveTimeoutRef.current = null;
+        }
+        saveRequestIdRef.current = null;
+        setIsSavingDraft(false);
+        const detail =
+          typeof message.detail === "string" && message.detail.trim()
+            ? message.detail.trim()
+            : "OpenDoc gagal mengekspor DOCX.";
+        setSaveMessage(
+          isSigningMode
+            ? `Gagal mengekspor DOCX dari OpenDoc: ${detail}`
+            : detail,
+        );
         return;
       }
 
@@ -666,12 +1101,28 @@ export default function DocumentPreview({
 
       requestIdRef.current = null;
     };
-  }, [editorOrigin, savedWorkingCopyId]);
+  }, [
+    editorOrigin,
+    currentWorkingCopyId,
+    mode,
+    documentId,
+    fileName,
+    mimeType,
+    temporaryCopyId,
+    lockToken,
+    onClose,
+    isSigningMode,
+    signingRequestId,
+    signingWorkspace,
+  ]);
 
   const handleSubmitApproval = async () => {
+    if (!allowApprovalSubmit) return;
+
     if (
       mode !== "edit" ||
-      !savedWorkingCopyId ||
+      !currentWorkingCopyId ||
+      !!activeApproval ||
       isSubmittingApproval ||
       submittedRef.current ||
       submissionPendingRef.current
@@ -729,7 +1180,7 @@ export default function DocumentPreview({
 
     try {
       const response = await apiFetch(
-        `${API_URL}/approvals/documents/${documentId}/working-copies/${savedWorkingCopyId}/submit`,
+        `${API_URL}/approvals/documents/${documentId}/working-copies/${currentWorkingCopyId}/submit`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -770,11 +1221,127 @@ export default function DocumentPreview({
     }
   };
 
+  const handleResubmitReturnedRevision = async () => {
+    if (
+      mode !== "edit" ||
+      !returnedRevision ||
+      !currentWorkingCopyId ||
+      isSubmittingApproval ||
+      submittedRef.current ||
+      submissionPendingRef.current
+    ) {
+      return;
+    }
+
+    const returnedDocumentDate = returnedRevision.documentDate?.slice(0, 10);
+    const returnedExpiredAt = returnedRevision.expiredAt?.slice(0, 10) || null;
+    if (
+      !returnedDocumentDate ||
+      (returnedRevision.revisionType !== "MAJOR" &&
+        returnedRevision.revisionType !== "MINOR")
+    ) {
+      setApprovalMessage(
+        "Metadata revisi sebelumnya tidak lengkap. Pengajuan ulang dibatalkan.",
+      );
+      return;
+    }
+
+    submissionPendingRef.current = true;
+    setIsSubmittingApproval(true);
+    setApprovalMessage(null);
+
+    try {
+      // Reuse the normal OpenDoc save callback and wait for its backend
+      // persistence result before creating the next Approval Request.
+      const saved = await saveDraftHandlerRef.current();
+      if (!saved) {
+        throw new Error(
+          "Perubahan terbaru gagal disimpan. Pengajuan ulang belum dikirim.",
+        );
+      }
+
+      const iframeWindow = iframeRef.current?.contentWindow;
+      if (!iframeWindow || loading || error) {
+        throw new Error(
+          "OpenDoc belum siap untuk memeriksa hasil penyimpanan.",
+        );
+      }
+
+      const hasUnsavedChanges = await new Promise<boolean>((resolve) => {
+        const requestId = crypto.randomUUID();
+        dirtyCheckRequestIdRef.current = requestId;
+        dirtyCheckPurposeRef.current = "submit";
+        dirtyCheckResolveRef.current = resolve;
+        setIsCheckingDirty(true);
+        iframeWindow.postMessage(
+          { type: "edw.document.check-dirty", requestId },
+          editorOrigin,
+        );
+        dirtyCheckTimeoutRef.current = setTimeout(() => {
+          if (dirtyCheckRequestIdRef.current !== requestId) return;
+          dirtyCheckRequestIdRef.current = null;
+          dirtyCheckPurposeRef.current = null;
+          dirtyCheckTimeoutRef.current = null;
+          setIsCheckingDirty(false);
+          dirtyCheckResolveRef.current = null;
+          resolve(true);
+        }, 5000);
+      });
+
+      if (hasUnsavedChanges) {
+        throw new Error(
+          "Dokumen berubah setelah penyimpanan. Simpan kembali sebelum mengirim ulang.",
+        );
+      }
+
+      const response = await apiFetch(
+        `${API_URL}/approvals/documents/${documentId}/working-copies/${currentWorkingCopyId}/submit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            documentDate: returnedDocumentDate,
+            expiredAt: returnedExpiredAt,
+            revisionType: returnedRevision.revisionType,
+            changeNotes: returnedRevision.changeNotes?.trim() || undefined,
+          }),
+        },
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(
+          result?.message || "Gagal mengirim ulang revisi untuk approval.",
+        );
+      }
+
+      const newApprovalRequestId = result?.data?.id;
+      if (typeof newApprovalRequestId !== "string" || !newApprovalRequestId) {
+        throw new Error(
+          "Pengajuan ulang tersimpan, tetapi ID request baru tidak diterima.",
+        );
+      }
+
+      submittedRef.current = true;
+      onResubmitted?.(newApprovalRequestId);
+      onClose();
+    } catch (cause) {
+      setApprovalMessage(
+        cause instanceof Error
+          ? cause.message
+          : "Terjadi kesalahan saat mengirim ulang revisi.",
+      );
+    } finally {
+      submissionPendingRef.current = false;
+      setIsSubmittingApproval(false);
+    }
+  };
+
   const handlePublishRevision = async () => {
     if (
       mode !== "edit" ||
       !isDocumentControl ||
-      !savedWorkingCopyId ||
+      !currentWorkingCopyId ||
+      !!activeApproval ||
       isSubmittingApproval ||
       submittedRef.current ||
       submissionPendingRef.current
@@ -852,7 +1419,7 @@ export default function DocumentPreview({
       }
 
       const response = await apiFetch(
-        `${API_URL}/documents/${documentId}/working-copies/${savedWorkingCopyId}/publish`,
+        `${API_URL}/documents/${documentId}/working-copies/${currentWorkingCopyId}/publish`,
         {
           method: "POST",
           headers: {
@@ -895,40 +1462,65 @@ export default function DocumentPreview({
   };
 
   const handleSaveDraft = () => {
-    if (
+    if (submittedRef.current) {
+      return Promise.resolve(false);
+    }
+
+    if (isSigningMode) {
+      if (
+        !signingRequestId ||
+        !signingWorkspace?.canEdit ||
+        signingWorkspace.status !== "OPEN"
+      ) {
+        setSaveMessage(
+          "Signing Working Copy belum dapat disimpan oleh signer aktif.",
+        );
+        return Promise.resolve(false);
+      }
+    } else if (
       mode !== "edit" ||
-      !temporaryCopyId ||
-      !lockToken ||
-      submittedRef.current
+      (!currentWorkingCopyId && (!temporaryCopyId || !lockToken))
     ) {
-      return;
+      return Promise.resolve(false);
     }
 
     const iframeWindow = iframeRef.current?.contentWindow;
 
-    if (!iframeWindow || isSavingDraft || saveRequestIdRef.current) return;
+    if (!iframeWindow || isSavingDraft || saveRequestIdRef.current) {
+      return Promise.resolve(false);
+    }
 
     const requestId = crypto.randomUUID();
 
     saveRequestIdRef.current = requestId;
     setIsSavingDraft(true);
     setSaveMessage(null);
+    setIsDraftSaved(false);
 
-    iframeWindow.postMessage(
-      {
-        type: "edw.document.save",
-        requestId,
-      },
-      editorOrigin,
-    );
+    return new Promise<boolean>((resolve) => {
+      saveOutcomeResolveRef.current = resolve;
+      iframeWindow.postMessage(
+        {
+          type: "edw.document.save",
+          requestId,
+        },
+        editorOrigin,
+      );
 
-    saveTimeoutRef.current = setTimeout(() => {
-      if (saveRequestIdRef.current !== requestId) return;
+      saveTimeoutRef.current = setTimeout(() => {
+        if (saveRequestIdRef.current !== requestId) return;
 
-      saveRequestIdRef.current = null;
-      setIsSavingDraft(false);
-      setSaveMessage("OpenDoc tidak merespons permintaan Save Draft.");
-    }, 60000);
+        saveRequestIdRef.current = null;
+        saveOutcomeResolveRef.current?.(false);
+        saveOutcomeResolveRef.current = null;
+        setIsSavingDraft(false);
+        setSaveMessage(
+          isSigningMode
+            ? "OpenDoc tidak merespons permintaan simpan DOCX. Hasil edit masih terbuka; coba simpan lagi."
+            : "OpenDoc tidak merespons permintaan Save Draft.",
+        );
+      }, 60000);
+    });
   };
 
   useEffect(() => {
@@ -946,7 +1538,7 @@ export default function DocumentPreview({
 
   // Discard unsaved changes, delete temporary file, and release Edit Lock.
   const handleDiscardChanges = async () => {
-    if (savedWorkingCopyId) {
+    if (currentWorkingCopyId) {
       setShowUnsavedChangesDialog(false);
       onClose();
       return;
@@ -1006,6 +1598,66 @@ export default function DocumentPreview({
   // Continue editing.
   const handleCancelClose = () => {
     setShowUnsavedChangesDialog(false);
+  };
+
+  const handleInsertSigningQr = async () => {
+    if (
+      !isSigningMode ||
+      !canInsertSigningQr ||
+      !activeQrPlacement?.floatingObjectId ||
+      !activeQrPlacement.profileVerificationIdentifier
+    ) {
+      setSaveMessage("QR tanda tangan belum tersedia untuk signer aktif.");
+      return;
+    }
+
+    const hostClient = hostClientRef.current;
+
+    if (!hostClient || loading || error) {
+      setSaveMessage("OpenDoc belum siap menerima QR tanda tangan.");
+      return;
+    }
+
+    try {
+      setIsInsertingSigningQr(true);
+      setSaveMessage(null);
+
+      // Gunakan identifier resmi dari Signature Profile.
+      const qrDataUrl = await generateSignatureQrDataUrl(
+        activeQrPlacement.profileVerificationIdentifier,
+      );
+
+      const result = await hostClient.execute("qr.insert", [
+        {
+          data: qrDataUrl,
+          mime: "image/png",
+          width: 120,
+          height: 120,
+          placement: "page",
+          position: {
+            x: 36,
+            y: 36,
+          },
+          persistentId: activeQrPlacement.floatingObjectId,
+        },
+      ]);
+
+      if (!result.ok) {
+        return;
+      }
+
+      toast.success("QR berhasil disisipkan.", {
+        description: "Silakan atur posisi QR di dalam dokumen.",
+      });
+    } catch (err) {
+      setSaveMessage(
+        err instanceof Error
+          ? err.message
+          : "Gagal menyisipkan QR tanda tangan.",
+      );
+    } finally {
+      setIsInsertingSigningQr(false);
+    }
   };
 
   // Send document to OpenDoc
@@ -1145,23 +1797,93 @@ export default function DocumentPreview({
           </div>
 
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold tracking-wide text-white md:text-base">
-              {fileName}
-            </h2>
-
-            <div className="mt-1 flex items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-400">
-                {mode === "edit" ? "Editing Working Copy" : "Document Preview"}
-              </span>
-
-              <span className="text-slate-600">•</span>
-
-              <span className="text-[11px] font-medium text-slate-400">
-                {fileExtension}
-              </span>
-            </div>
+            <p className="truncate text-sm font-semibold text-white">
+              {documentName}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {isSigningMode ? "Signing Working Copy" : fileExtension}
+            </p>
           </div>
         </div>
+
+        {mode === "edit" && activeApproval && (
+          <div
+            role="status"
+            className="mx-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+          >
+            Dokumen sedang dalam proses Approval. Save Draft, Submit, dan
+            Publish dinonaktifkan sampai proses selesai.
+          </div>
+        )}
+
+        {isSigningMode && (
+          <div className="flex shrink-0 items-center gap-2">
+            {signingWorkspaceLoading ? (
+              <span className="text-xs text-slate-300">
+                Memuat status tanda tangan...
+              </span>
+            ) : signingWorkspaceError ? (
+              <span className="text-xs text-red-300">
+                Status tanda tangan gagal dimuat
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={handleInsertSigningQr}
+                disabled={
+                  !canInsertSigningQr ||
+                  loading ||
+                  !!error ||
+                  isInsertingSigningQr
+                }
+                className="flex h-10 items-center gap-2 rounded-xl bg-[#167D8D] px-2 text-xs font-semibold text-white transition hover:bg-[#1B91A2] disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
+              >
+                {isInsertingSigningQr ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Menyisipkan QR...
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Tambah QR</span>
+                    <span className="hidden sm:inline">
+                      Sisipkan QR Tanda Tangan
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+            {!signingWorkspaceLoading && signingWorkspace && (
+              <>
+                <span className="whitespace-nowrap text-xs text-slate-300">
+                  Revision {signingWorkspace.currentRevision}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  disabled={
+                    !signingWorkspace.canEdit ||
+                    signingWorkspace.status !== "OPEN" ||
+                    loading ||
+                    !!error ||
+                    isSavingDraft ||
+                    isInsertingSigningQr
+                  }
+                  className="flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
+                >
+                  {isSavingDraft ? (
+                    "Menyimpan..."
+                  ) : (
+                    <>
+                      <span className="sm:hidden">Simpan</span>
+                      <span className="hidden sm:inline">Simpan DOCX</span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {mode === "edit" &&
           (canEditWorkingCopy || canSubmitRevision) &&
@@ -1195,27 +1917,52 @@ export default function DocumentPreview({
                   loading ||
                   !!error ||
                   isSubmittingApproval ||
-                  !!lockError
+                  !!lockError ||
+                  !!activeApproval
                 }
                 className="flex h-10 items-center gap-2 rounded-xl bg-[#167D8D] px-4 text-sm font-semibold text-white transition hover:bg-[#1B91A2] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSavingDraft ? "Menyimpan..." : "Save Draft"}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowSubmitApprovalForm((prev) => !prev)}
-                disabled={
-                  isSavingDraft ||
-                  isSubmittingApproval ||
-                  loading ||
-                  !!error ||
-                  saveMessage !== "Draft berhasil disimpan."
-                }
-                className="flex h-10 items-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-semibold text-white transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isDocumentControl ? "Publish Revision" : "Submit for Approval"}
-              </button>
+              {allowApprovalSubmit && (
+                <button
+                  type="button"
+                  onClick={() => setShowSubmitApprovalForm((prev) => !prev)}
+                  disabled={
+                    isSavingDraft ||
+                    isSubmittingApproval ||
+                    loading ||
+                    !!error ||
+                    !!activeApproval ||
+                    !isDraftSaved
+                  }
+                  className="flex h-10 items-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-semibold text-white transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isDocumentControl
+                    ? "Publish Revision"
+                    : "Submit for Approval"}
+                </button>
+              )}
+              {returnedRevision && (
+                <button
+                  type="button"
+                  onClick={() => void handleResubmitReturnedRevision()}
+                  disabled={
+                    isSavingDraft ||
+                    isSubmittingApproval ||
+                    isCheckingDirty ||
+                    loading ||
+                    !!error ||
+                    !currentWorkingCopyId
+                  }
+                  className="flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSubmittingApproval
+                    ? "Menyimpan dan mengirim..."
+                    : "Kirim Ulang untuk Approval"}
+                </button>
+              )}
             </div>
           )}
 
@@ -1237,9 +1984,19 @@ export default function DocumentPreview({
         )}
       </header>
 
+      {mode === "edit" && returnedRevision && approvalMessage && (
+        <div
+          role="alert"
+          className="mx-4 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:mx-6"
+        >
+          {approvalMessage}
+        </div>
+      )}
+
       {/* SUBMIT APPROVAL MODAL */}
       {mode === "edit" &&
         (canEditWorkingCopy || canSubmitRevision) &&
+        allowApprovalSubmit &&
         showSubmitApprovalForm &&
         !submittedRequest && (
           <div
@@ -1262,6 +2019,12 @@ export default function DocumentPreview({
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (activeApproval) {
+                    setApprovalMessage(
+                      "Dokumen sedang dalam proses Approval. Silakan tunggu sampai proses selesai.",
+                    );
+                    return;
+                  }
                   if (isDocumentControl) {
                     void handlePublishRevision();
                   } else {
@@ -1297,17 +2060,27 @@ export default function DocumentPreview({
                   </button>
                 </header>
 
+                {activeApproval && (
+                  <div
+                    role="alert"
+                    className="mx-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 sm:mx-7"
+                  >
+                    Dokumen ini sudah memiliki Approval Request yang sedang
+                    berjalan. Pengajuan atau publikasi revisi baru tidak dapat
+                    dilakukan sampai proses Approval selesai.
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-4 px-5 sm:grid-cols-2 sm:px-7">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-600">
                       Document Date *
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={documentDate}
-                      onChange={(event) => setDocumentDate(event.target.value)}
+                      onChange={(value: string) => setDocumentDate(value)}
                       required
-                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#167D8D]"
+                      clearable={false}
                     />
                   </div>
 
@@ -1315,12 +2088,11 @@ export default function DocumentPreview({
                     <label className="mb-1 block text-xs font-semibold text-slate-600">
                       Expired Date
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={expiredAt}
                       min={documentDate || undefined}
-                      onChange={(event) => setExpiredAt(event.target.value)}
-                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#167D8D]"
+                      onChange={(value: string) => setExpiredAt(value)}
+                      clearable
                     />
                   </div>
 
@@ -1328,22 +2100,18 @@ export default function DocumentPreview({
                     <label className="mb-1 block text-xs font-semibold text-slate-600">
                       Revision Type *
                     </label>
-                    <select
+                    <CustomSelect
                       value={revisionType}
-                      onChange={(event) =>
-                        setRevisionType(
-                          event.target.value as "MAJOR" | "MINOR" | "",
-                        )
+                      onChange={(value) =>
+                        setRevisionType(value as "MAJOR" | "MINOR" | "")
                       }
+                      placeholder="Pilih jenis revisi"
                       required
-                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-700 outline-none focus:border-[#167D8D]"
-                    >
-                      <option value="" disabled>
-                        Pilih jenis revisi
-                      </option>
-                      <option value="MAJOR">Major Revision</option>
-                      <option value="MINOR">Minor Revision</option>
-                    </select>
+                      options={[
+                        { value: "MAJOR", label: "Major Revision" },
+                        { value: "MINOR", label: "Minor Revision" },
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -1470,7 +2238,8 @@ export default function DocumentPreview({
         {/* OpenDoc Editor */}
         {!error && fileBuffer && (
           <iframe
-            ref={iframeRef}
+            key={workingCopyId ?? temporaryCopyId ?? versionId ?? "document"}
+            ref={setEditorFrame}
             src={editorUrl.toString()}
             title={`OpenDoc - ${fileName}`}
             onLoad={handleEditorLoad}
@@ -1479,10 +2248,18 @@ export default function DocumentPreview({
           />
         )}
 
-        {savedWorkingCopyId && saveMessage === "Draft berhasil disimpan." && (
-          <div className="absolute bottom-4 left-4 z-30 flex items-center gap-2 rounded-xl border border-[#B9E4E8] bg-white/95 px-4 py-3 text-sm font-medium text-[#071B2B] shadow-lg sm:left-6">
-            <CheckCircle2 size={18} className="shrink-0 text-[#167D8D]" />
-            Draft tersimpan. Anda tetap dapat melanjutkan penyuntingan.
+        {isSigningMode && saveMessage && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`absolute bottom-4 left-4 z-30 max-w-[min(42rem,calc(100%-2rem))] rounded-xl border px-4 py-3 text-sm shadow-lg sm:left-6 ${
+              saveMessage.startsWith("Gagal") ||
+              saveMessage.startsWith("OpenDoc tidak")
+                ? "border-red-200 bg-red-50 text-red-800"
+                : "border-[#B9E4E8] bg-white/95 text-[#071B2B]"
+            }`}
+          >
+            {saveMessage}
           </div>
         )}
       </main>

@@ -42,6 +42,8 @@ import type {
 } from "./UserProfile.types";
 
 import { UserProfileService } from "./UserProfile.service";
+import { useFeedback } from "../../feedback/FeedbackProvider";
+import { toast } from "sonner";
 
 const labelClass =
   "text-xs font-semibold uppercase tracking-wide text-slate-400";
@@ -272,6 +274,7 @@ function validateProfile(fullName: string, email: string, phone: string) {
 }
 
 export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
+  const { confirm } = useFeedback();
   const [editing, setEditing] = useState(false);
 
   const [fullName, setFullName] = useState(user.fullName);
@@ -279,8 +282,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
   const [email, setEmail] = useState(user.email);
 
   const [phone, setPhone] = useState(user.phone ?? "");
-
-  const [saved, setSaved] = useState(false);
 
   const [profileSaving, setProfileSaving] = useState(false);
 
@@ -320,7 +321,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
 
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoDeleting, setPhotoDeleting] = useState(false);
-  const [photoMessage, setPhotoMessage] = useState("");
   const [photoError, setPhotoError] = useState("");
 
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -342,8 +342,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [passwordLoading, setPasswordLoading] = useState(false);
-
-  const [passwordSuccess, setPasswordSuccess] = useState("");
 
   const [passwordError, setPasswordError] = useState("");
 
@@ -374,8 +372,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
   const handleEdit = () => {
     setEditing(true);
 
-    setSaved(false);
-
     setError("");
   };
 
@@ -389,14 +385,11 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
     setEditing(false);
 
     setError("");
-
-    setSaved(false);
   };
 
   const handleSave = async () => {
     const message = validateProfile(fullName, email, phone);
     setError(message);
-    setSaved(false);
     if (message) return;
 
     const token = sessionStorage.getItem("edw_access_token");
@@ -419,7 +412,7 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
       }
       setEditing(false);
       setError("");
-      setSaved(true);
+      toast.success("Profile changes saved successfully.");
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const apiMessage = err.response?.data?.message;
@@ -440,7 +433,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
     if (!file) return;
 
     setPhotoError("");
-    setPhotoMessage("");
 
     const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
@@ -478,7 +470,7 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
         profileImageUrl: imageUrl,
       });
 
-      setPhotoMessage("Foto profil berhasil diperbarui.");
+      toast.success("Foto profil berhasil diperbarui.");
     } catch (err) {
       if (axios.isAxiosError(err)) {
         setPhotoError(
@@ -506,14 +498,20 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
       return;
     }
 
-    if (!window.confirm("Apakah Anda yakin ingin menghapus foto profil?")) {
+    const confirmation = await confirm({
+      title: "Hapus foto profil?",
+      description: "Apakah Anda yakin ingin menghapus foto profil?",
+      variant: "danger",
+      confirmLabel: "Hapus foto",
+    });
+
+    if (!confirmation.confirmed) {
       return;
     }
 
     try {
       setPhotoDeleting(true);
       setPhotoError("");
-      setPhotoMessage("");
 
       await UserProfileService.deleteProfilePhoto(token);
 
@@ -523,7 +521,7 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
         profileImageUrl: null,
       });
 
-      setPhotoMessage("Foto profil berhasil dihapus.");
+      toast.success("Foto profil berhasil dihapus.");
     } catch (err) {
       if (axios.isAxiosError(err)) {
         setPhotoError(
@@ -648,8 +646,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
       setOtpResendAvailable(false);
 
       setPhoneEditing(false);
-
-      setSaved(false);
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const status = err.response?.status;
@@ -863,7 +859,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
 
   const handleChangePassword = async () => {
     setPasswordError("");
-    setPasswordSuccess("");
 
     if (newPassword.length < 12) {
       setPasswordError("Password minimal 12 karakter.");
@@ -905,7 +900,7 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
         newPassword,
       });
 
-      setPasswordSuccess("Password berhasil diubah.");
+      toast.success("Password berhasil diubah.");
 
       setCurrentPassword("");
       setNewPassword("");
@@ -1034,22 +1029,12 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
             </div>
           </div>
         </div>
-        {(photoError || photoMessage) && (
-          <Notice
-            tone={photoError ? "error" : "success"}
-            icon={photoError ? AlertCircle : BadgeCheck}
-            role="status"
-          >
-            {photoError || photoMessage}
+        {photoError && (
+          <Notice tone="error" icon={AlertCircle} role="alert">
+            {photoError}
           </Notice>
         )}
       </section>
-
-      {saved && (
-        <Notice tone="success" icon={BadgeCheck} role="status">
-          Profile changes saved successfully.
-        </Notice>
-      )}
 
       <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
         <SectionCard
@@ -1500,7 +1485,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
               onClick={() => {
                 setShowChangePassword(true);
                 setPasswordError("");
-                setPasswordSuccess("");
               }}
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-edw-teal hover:bg-slate-50"
             >
@@ -1536,13 +1520,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
             {passwordError && (
               <Notice tone="error" icon={AlertCircle} role="alert">
                 {passwordError}
-              </Notice>
-            )}
-
-            {/* Success */}
-            {passwordSuccess && (
-              <Notice tone="success" icon={CheckCircle2} role="status">
-                {passwordSuccess}
               </Notice>
             )}
 
@@ -1646,7 +1623,6 @@ export default function UserProfile({ user, onUserUpdate }: UserProfileProps) {
                 onClick={() => {
                   setShowChangePassword(false);
                   setPasswordError("");
-                  setPasswordSuccess("");
                   setCurrentPassword("");
                   setNewPassword("");
                   setConfirmPassword("");

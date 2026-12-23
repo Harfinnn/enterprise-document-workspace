@@ -19,6 +19,7 @@ import { LoginDto } from './dto/login.dto.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { WhatsAppService } from '../whatsapp/whatsapp.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { normalizeRoleCode } from './role-code.js';
 
 @Injectable()
 export class AuthService {
@@ -72,7 +73,7 @@ export class AuthService {
       Date.now() + expiresInDays * 24 * 60 * 60 * 1000,
     );
 
-    const roles = user.userRoles.map((item) => item.role.code);
+    const roles = user.userRoles.map((item) => normalizeRoleCode(item.role.code));
 
     const permissions = [
       ...new Set(
@@ -389,7 +390,7 @@ export class AuthService {
         department: result.user.department?.name ?? null,
         mustChangePassword: result.user.mustChangePassword,
         roles: result.user.userRoles.map((item) => ({
-          code: item.role.code,
+          code: normalizeRoleCode(item.role.code),
           name: item.role.name,
         })),
       },
@@ -463,7 +464,7 @@ export class AuthService {
       mustChangePassword: user.mustChangePassword,
 
       roles: user.userRoles.map((item) => ({
-        code: item.role.code,
+        code: normalizeRoleCode(item.role.code),
         name: item.role.name,
       })),
 
@@ -963,7 +964,7 @@ export class AuthService {
       );
     }
 
-    const roles = result.user.userRoles.map((item) => item.role.code);
+    const roles = result.user.userRoles.map((item) => normalizeRoleCode(item.role.code));
 
     const permissions = [
       ...new Set(

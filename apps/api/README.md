@@ -31,6 +31,27 @@
 $ pnpm install
 ```
 
+## Signature Profile verification origin
+
+The API reads `SIGNATURE_PROFILE_PUBLIC_VERIFICATION_ORIGIN` through NestJS
+`ConfigModule` from the API process environment or its `.env` file. Set it to
+the HTTPS **origin only** (scheme, host, and optional port) that serves the
+EDW web route `/public/signature-verification/:identifier`. Do not include a
+path, query, or fragment. The QR verifier intentionally rejects HTTP origins
+and does not substitute a fallback when this setting is missing.
+
+For local development, `apps/api/.env.example` shows
+`https://localhost:5173`. This value is valid only when the web dev server is
+also served over HTTPS on port 5173. The current Vite configuration defaults
+to HTTP, so configure local HTTPS before using that value. Set the web
+`VITE_PUBLIC_APP_URL` to the same origin; otherwise QR generation uses the
+browser origin and the verifier will reject the QR.
+
+Production deployments must provide the official public EDW web origin through
+their deployment environment and set the web `VITE_PUBLIC_APP_URL` to the same
+origin. The production origin is deployment-specific and is intentionally not
+provided here. Do not use the localhost example in production.
+
 ## Compile and run the project
 
 ```bash

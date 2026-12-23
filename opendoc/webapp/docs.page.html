@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="site.docs.documentationEmbedImportArchitecture">Documentation: embed, import and architecture — OpenDoc</title>
+    <meta
+      name="description"
+      content="How to embed the OpenDoc editor, import DOCX, read import dispositions and understand the engine's architecture, plus the full reference document set."
+    />
+    <meta name="author" content="CasualOffice" />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <meta name="theme-color" content="#fbfaf8" />
+    <link rel="icon" href="./opendoc-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <link rel="canonical" href="https://opendoc.casualoffice.org/docs.html" />
+    <link rel="stylesheet" href="./src/fonts.css" />
+    <script src="./src/analytics.js"></script>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpenDoc" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="OpenDoc documentation" />
+    <meta
+      property="og:description"
+      content="Embedding, import, dispositions, and architecture for the OpenDoc Rust DOCX engine and WebAssembly editor."
+    />
+    <meta property="og:url" content="https://opendoc.casualoffice.org/docs.html" />
+    <meta property="og:image" content="https://opendoc.casualoffice.org/social/reference.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="OpenDoc: Architecture, SDK and design documents. Generated from the repository's own Markdown, so a page and its source cannot disagree." />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="OpenDoc documentation" />
+    <meta name="twitter:description" content="Embedding, import, dispositions, and architecture for OpenDoc." />
+    <meta name="twitter:image" content="https://opendoc.casualoffice.org/social/reference.png" />
+    <meta name="twitter:image:alt" content="OpenDoc: Architecture, SDK and design documents. Generated from the repository's own Markdown, so a page and its source cannot disagree." />
+
+    <link rel="stylesheet" href="./src/marketing.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://opendoc.casualoffice.org/docs.html#webpage",
+            "url": "https://opendoc.casualoffice.org/docs.html",
+            "name": "Documentation: embed, import and architecture — OpenDoc",
+            "headline": "Import a document",
+            "description": "How to embed the OpenDoc editor, import DOCX, read import dispositions and understand the engine's architecture, plus the full reference document set.",
+            "inLanguage": "en",
+            "isPartOf": { "@id": "https://opendoc.casualoffice.org/#website" },
+            "about": { "@id": "https://opendoc.casualoffice.org/#software" },
+            "publisher": { "@id": "https://opendoc.casualoffice.org/#organization" },
+            "license": "https://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://opendoc.casualoffice.org/docs.html#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "OpenDoc",
+                "item": "https://opendoc.casualoffice.org/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Documentation",
+                "item": "https://opendoc.casualoffice.org/docs.html"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <!-- @include site-header active=docs -->
+
+    <main class="doc-reader">
+      <aside class="doc-rail" aria-label="Documentation sections" data-i18n-label="site.docs.documentationSections">
+        <div class="doc-rail-inner">
+          <p class="doc-rail-title" data-i18n="site.docs.guides">Guides</p>
+          <ul class="doc-rail-list">
+            <li>
+              <a class="is-active" href="./reference/architecture.html" data-i18n="site.docs.architecture">Architecture</a>
+            </li>
+            <li><a href="./embedding.html" data-i18n="site.docs.embedEditor">Embed the editor</a></li>
+            <li><a href="./sdk.html" data-i18n="site.docs.nativeSdk">The OpenDoc SDK</a></li>
+            <li>
+              <a href="https://github.com/CasualOffice/opendoc/blob/main/docs/83-SDK-PACKAGING-EMBEDDING-AND-EXTENSIBILITY-ARCHITECTURE.md" data-i18n="site.docs.embeddingEngine">Embedding the engine</a>
+            </li>
+            <li>
+              <a href="./reference/sdk-api-spec.html" data-i18n="site.docs.sdkApiSpecification">SDK API specification</a>
+            </li>
+            <li>
+              <a href="https://github.com/CasualOffice/opendoc/blob/main/docs/40-FONT-MANAGEMENT-DESIGN.md" data-i18n="site.docs.fontsAmpCoverage">Fonts &amp; coverage</a>
+            </li>
+            <li>
+              <a href="./reference/docx-package-reader.html" data-i18n="site.docs.packageLimits">Package limits</a>
+            </li>
+          </ul>
+
+          <p class="doc-rail-title" data-i18n="site.docs.reference">Reference</p>
+          <ul class="doc-rail-list">
+            <li><a href="https://github.com/CasualOffice/opendoc/tree/main/crates" data-i18n="site.docs.crates">Crates</a></li>
+            <li>
+              <a href="./reference/command-registry.html" data-i18n="site.docs.commandRegistry">Command registry</a>
+            </li>
+            <li>
+              <a href="./reference/error-code-registry.html" data-i18n="site.docs.errorRegistry">Error registry</a>
+            </li>
+            <li>
+              <a href="https://github.com/CasualOffice/opendoc/blob/main/docs/18-SUPPORT-MATRIX.md" data-i18n="site.docs.supportMatrix">Support matrix</a>
+            </li>
+            <li>
+              <a href="./reference/contributing.html" data-i18n="site.docs.contributing">Contributing</a>
+            </li>
+          </ul>
+        </div>
+      </aside>
+
+      <article class="doc-article">
+        <p class="doc-eyebrow" data-i18n="site.docs.guidesArchitecture">Guides · Architecture</p>
+        <h1 id="import-a-document" data-i18n="site.docs.importDocument">Import a document</h1>
+        <p class="doc-lede" data-i18n="site.docs.openingPackageAdmitsUnder">
+          Opening a package admits it under explicit entry, path, size, and expansion
+          limits, then produces a normalized model plus a compatibility report. Nothing is
+          silently discarded.
+        </p>
+
+        <!-- What the lede says, drawn: admission, then a model AND a report. -->
+        <div class="flow-fig flow-fig--wide" data-motion role="img" aria-label="A package is admitted under explicit limits, then becomes a normalized model plus a compatibility report." data-i18n-label="site.docs.importFigure">
+          <span class="flow-node"><b data-i18n="site.docs.figPackage">.docx package</b><small data-i18n="site.docs.figPackageNote">bytes from your host</small></span>
+          <span class="flow-wire" aria-hidden="true"><i></i></span>
+          <span class="flow-node"><b data-i18n="site.docs.figLimits">Admission limits</b><small data-i18n="site.docs.figLimitsNote">entries, paths, size, expansion</small></span>
+          <span class="flow-wire" aria-hidden="true"><i></i></span>
+          <span class="flow-node flow-node--accent"><b data-i18n="site.docs.figModel">Normalized model</b><small data-i18n="site.docs.figModelNote">plus a compatibility report</small></span>
+        </div>
+
+        <div class="doc-langtabs" role="list" aria-label="Available targets" data-i18n-label="site.docs.availableTargets">
+          <span class="tab is-active" role="listitem" data-i18n="site.docs.rust">Rust</span>
+          <span class="tab" role="listitem" data-i18n="site.docs.webassembly">WebAssembly</span>
+          <span class="tab" role="listitem" data-i18n="site.docs.headless">Headless</span>
+        </div>
+        <div class="code-panel">
+          <div class="code-panel-head"><span>main.rs</span></div>
+          <pre><code><span class="kw">use</span> casual_doc_import::{import_package, ImportConfig, ImportMode};
+<span class="kw">use</span> casual_doc_ooxml::{DocxPackage, PackageLimits};
+
+<span class="kw">let</span> bytes = std::fs::read(<span class="str">"document.docx"</span>)?;
+<span class="kw">let mut</span> package = DocxPackage::open(&amp;bytes, PackageLimits::default())?;
+<span class="kw">let</span> outcome = import_package(
+    &amp;mut package,
+    ImportConfig { mode: ImportMode::Semantic, ..ImportConfig::default() },
+)?;
+
+<span class="cmt">// `outcome.document` is the normalized model.</span>
+<span class="cmt">// Anything unmodeled lands in the compatibility report, not the void.</span></code></pre>
+        </div>
+        <p class="doc-body" data-i18n="site.docs.admissionLimitsPackageReader">
+          The admission limits and the package reader they guard are specified in
+          <a href="./reference/docx-package-reader.html" data-i18n="site.docs.docs28DocxPackage">docs/28 — the DOCX package reader</a>;
+          the host-facing import and transaction surfaces live in
+          <a href="./reference/sdk-api-spec.html" data-i18n="site.docs.docs05SdkApi">docs/05 — the SDK API spec</a>.
+        </p>
+
+        <h2 id="dispositions" class="doc-h2" data-i18n="site.docs.dispositions">Dispositions</h2>
+        <p class="doc-body" data-i18n="site.docs.everyConstructImporterMeets">
+          Every construct the importer meets gets a disposition on two axes — whether the
+          model represents it, and whether the original bytes are retained for write-back.
+          The full rules are the
+          <a href="./reference/disposition-taxonomy.html" data-i18n="site.docs.dispositionTaxonomy">disposition taxonomy</a>.
+        </p>
+        <div class="disp-table">
+          <div class="disp-row head">
+            <div data-i18n="site.docs.disposition">Disposition</div>
+            <div data-i18n="site.docs.retention">Retention</div>
+            <div data-i18n="site.docs.meaning">Meaning</div>
+          </div>
+          <div class="disp-row">
+            <div class="disp-name" data-i18n="site.docs.modeled">Modeled</div>
+            <div class="disp-cell" data-i18n="site.docs.semantic">Semantic</div>
+            <div class="disp-cell" data-i18n="site.docs.representedTypedModelValue">Represented as a typed model value and re-emitted by the semantic writer.</div>
+          </div>
+          <div class="disp-row">
+            <div class="disp-name" data-i18n="site.docs.preserved">Preserved</div>
+            <div class="disp-cell" data-i18n="site.docs.verbatimBytes">Verbatim bytes</div>
+            <div class="disp-cell" data-i18n="site.docs.notYetModeledBut">Not yet modeled, but round-tripped unchanged so nothing is lost on save.</div>
+          </div>
+          <div class="disp-row">
+            <div class="disp-name" data-i18n="site.docs.reported">Reported</div>
+            <div class="disp-cell" data-i18n="site.docs.diagnostic">Diagnostic</div>
+            <div class="disp-cell" data-i18n="site.docs.recognizedSurfacedCompatibilityRep">Recognized and surfaced in the compatibility report for the host to act on.</div>
+          </div>
+          <div class="disp-row">
+            <div class="disp-name" data-i18n="site.docs.rejected">Rejected</div>
+            <div class="disp-cell">None</div>
+            <div class="disp-cell" data-i18n="site.docs.refusedAdmissionExceedsExplicit">Refused at admission — exceeds an explicit entry, size, or expansion limit.</div>
+          </div>
+        </div>
+
+        <div id="determinism" class="doc-callout">
+          <p class="doc-callout-label" data-i18n="site.docs.determinism">Determinism</p>
+          <p data-i18n="site.docs.sameInputFontsEngine">
+            The same input, fonts, and engine version produce the same model, layout, and
+            bytes — which is what makes rendering regression-testable.
+          </p>
+        </div>
+
+        <nav class="doc-pager" aria-label="Related guides" data-i18n-label="site.docs.relatedGuides">
+          <a class="prev" href="./reference/docx-package-reader.html">
+            <div class="doc-pager-dir" data-i18n="site.docs.previous">← Previous</div>
+            <div class="doc-pager-title" data-i18n="site.docs.packageLimits">Package limits</div>
+          </a>
+          <a class="next" href="./reference/sdk-api-spec.html">
+            <div class="doc-pager-dir" data-i18n="site.docs.next">Next →</div>
+            <div class="doc-pager-title" data-i18n="site.docs.sdkApiSpecification">SDK API specification</div>
+          </a>
+        </nav>
+      </article>
+
+      <aside class="doc-toc" aria-label="On this page" data-i18n-label="site.docs.page">
+        <div class="doc-toc-inner">
+          <p class="doc-toc-title" data-i18n="site.docs.page">On this page</p>
+          <ul class="doc-toc-list">
+            <li><a href="#import-a-document" aria-current="true" data-i18n="site.docs.importDocument">Import a document</a></li>
+            <li><a href="#dispositions" data-i18n="site.docs.dispositions">Dispositions</a></li>
+            <li><a href="#determinism" data-i18n="site.docs.determinism">Determinism</a></li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+
+    <!-- @include site-footer -->
+  </body>
+</html>

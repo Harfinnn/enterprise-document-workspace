@@ -1,0 +1,70 @@
+{
+  "name": "@casualoffice/opendoc-editor",
+  "version": "0.1.0",
+  "description": "Framework-free <opendoc-editor> custom element, the capability contract it resolves before first paint, and the host contract for commanding it.",
+  "license": "Apache-2.0",
+  "author": "The CasualOffice Team (https://github.com/CasualOffice)",
+  "type": "module",
+  "main": "./src/embed_element.mjs",
+  "module": "./src/embed_element.mjs",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/embed_element.mjs"
+    },
+    "./define": {
+      "types": "./types/index.d.ts",
+      "import": "./src/embed_define.js"
+    },
+    "./capabilities": {
+      "types": "./types/index.d.ts",
+      "import": "./src/capabilities.mjs"
+    },
+    "./contract": {
+      "types": "./types/index.d.ts",
+      "import": "./src/host_contract.mjs"
+    },
+    "./client": {
+      "types": "./types/index.d.ts",
+      "import": "./src/host_client.mjs"
+    },
+    "./release": {
+      "types": "./types/index.d.ts",
+      "import": "./src/release.mjs"
+    }
+  },
+  "files": [
+    "src",
+    "types",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": [
+    "./src/embed_define.js"
+  ],
+  "keywords": [
+    "docx",
+    "document",
+    "editor",
+    "custom-element",
+    "embed",
+    "web-component"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CasualOffice/opendoc.git",
+    "directory": "packages/opendoc-embed"
+  },
+  "homepage": "https://github.com/CasualOffice/opendoc/tree/main/packages/opendoc-embed",
+  "bugs": {
+    "url": "https://github.com/CasualOffice/opendoc/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

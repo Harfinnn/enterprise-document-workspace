@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Globe, LoaderCircle, Search, Users, X } from "lucide-react";
 import { apiFetch } from "../../../services/api";
 import { canRevokeAudienceGrant } from "./VersionShareButton";
+import { normalizeRoleCode } from "../role-code";
+import { toast } from "sonner";
 
 type Recipient = {
   id: string;
@@ -61,6 +63,7 @@ export default function DocumentVersionSharingDialog({
   onClose,
   onChanged,
 }: Props) {
+  const normalizedRoleCodes = roleCodes.map(normalizeRoleCode);
   const [mode, setMode] = useState<"ALL" | "USERS" | null>(null);
   const [shares, setShares] = useState<ExistingShare[]>([]);
   const [audienceGrants, setAudienceGrants] = useState<AudienceGrant[]>([]);
@@ -71,7 +74,6 @@ export default function DocumentVersionSharingDialog({
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
 
   const loadShares = async () => {
     const response = await apiFetch(
@@ -143,7 +145,6 @@ export default function DocumentVersionSharingDialog({
     if (!selected.length || busy) return;
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const response = await apiFetch(
         `${API_URL}/documents/${documentId}/versions/${versionId}/shares`,
@@ -156,7 +157,7 @@ export default function DocumentVersionSharingDialog({
       const body = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(body?.message || "Gagal membagikan versi.");
-      setMessage(body?.message || "Versi berhasil dibagikan.");
+      toast.success(body?.message || "Versi berhasil dibagikan.");
       setSelected([]);
       setSearch("");
       setRecipients([]);
@@ -175,7 +176,6 @@ export default function DocumentVersionSharingDialog({
     if (!canShareAll || busy) return;
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const response = await apiFetch(
         `${API_URL}/documents/${documentId}/versions/${versionId}/share-all`,
@@ -184,7 +184,7 @@ export default function DocumentVersionSharingDialog({
       const body = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(body?.message || "Gagal memperbarui Share to All.");
-      setMessage(body?.message || "Status Share to All diperbarui.");
+      toast.success(body?.message || "Status Share to All diperbarui.");
       await loadAudienceGrants();
       await onChanged();
     } catch (cause) {
@@ -210,7 +210,7 @@ export default function DocumentVersionSharingDialog({
       const body = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(body?.message || "Gagal mencabut cakupan.");
-      setMessage(body?.message || "Cakupan sharing dicabut.");
+      toast.success(body?.message || "Cakupan sharing dicabut.");
       await loadAudienceGrants();
       await onChanged();
     } catch (cause) {
@@ -234,7 +234,7 @@ export default function DocumentVersionSharingDialog({
       const body = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(body?.message || "Gagal mencabut sharing lama.");
-      setMessage(body?.message || "Sharing lama dicabut.");
+      toast.success(body?.message || "Sharing lama dicabut.");
       await onChanged();
     } catch (cause) {
       setError(
@@ -249,7 +249,6 @@ export default function DocumentVersionSharingDialog({
     if (busy) return;
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const response = await apiFetch(
         `${API_URL}/documents/${documentId}/versions/${versionId}/shares/${recipientId}`,
@@ -258,7 +257,7 @@ export default function DocumentVersionSharingDialog({
       const body = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(body?.message || "Gagal mencabut akses.");
-      setMessage(body?.message || "Akses penerima dicabut.");
+      toast.success(body?.message || "Akses penerima dicabut.");
       await loadShares();
       await onChanged();
     } catch (cause) {
@@ -348,8 +347,8 @@ export default function DocumentVersionSharingDialog({
                       Sharing global versi lama ·{" "}
                       {new Date(sharedToAllAt).toLocaleString()}
                     </span>
-                    {roleCodes.some((code) =>
-                      ["IT_SUPERADMIN", "DOCUMENT_CONTROL"].includes(code),
+                    {normalizedRoleCodes.some((code) =>
+                      ["SUPERADMIN", "DOCUMENT_CONTROL"].includes(code),
                     ) && (
                       <button
                         type="button"
@@ -364,7 +363,7 @@ export default function DocumentVersionSharingDialog({
                 )}
               {audienceGrants.map((grant) => {
                 const canRevoke = canRevokeAudienceGrant(
-                  roleCodes,
+                  normalizedRoleCodes,
                   userId,
                   grant,
                 );
@@ -413,11 +412,11 @@ export default function DocumentVersionSharingDialog({
                 ← Kembali
               </button>
               <p className="text-sm text-slate-600">
-                {roleCodes.some((code) =>
-                  ["IT_SUPERADMIN", "DOCUMENT_CONTROL"].includes(code),
+                {normalizedRoleCodes.some((code) =>
+                  ["SUPERADMIN", "DOCUMENT_CONTROL"].includes(code),
                 )
                   ? "Seluruh role dan departemen."
-                  : roleCodes.includes("MANAGEMENT")
+                  : normalizedRoleCodes.includes("MANAGEMENT")
                     ? "Hanya Department Head dari seluruh departemen."
                     : "Hanya User dari departemen Anda."}
               </p>
@@ -581,14 +580,6 @@ export default function DocumentVersionSharingDialog({
               className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
             >
               {error}
-            </p>
-          )}
-          {message && (
-            <p
-              role="status"
-              className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700"
-            >
-              {message}
             </p>
           )}
         </div>

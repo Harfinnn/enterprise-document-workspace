@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Error Code Registry — OpenDoc</title>
+    <meta name="description" content="OpenDoc's stable error codes, with their severity, context policy and evolution rules. A code's meaning never changes and a code is never recycled." />
+    <meta name="author" content="CasualOffice" />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <meta name="theme-color" content="#fbfaf8" />
+    <link rel="icon" href="../opendoc-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <link rel="manifest" href="../site.webmanifest" />
+    <link rel="canonical" href="https://opendoc.casualoffice.org/reference/error-code-registry.html" />
+    <link rel="stylesheet" href="../src/fonts.css" />
+    <script src="../src/analytics.js"></script>
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="OpenDoc" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Error Code Registry" />
+    <meta property="og:description" content="OpenDoc's stable error codes, with their severity, context policy and evolution rules. A code's meaning never changes and a code is never recycled." />
+    <meta property="og:url" content="https://opendoc.casualoffice.org/reference/error-code-registry.html" />
+    <meta property="og:image" content="https://opendoc.casualoffice.org/social/reference.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="OpenDoc: Architecture, SDK and design documents. Generated from the repository's own Markdown, so a page and its source cannot disagree." />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Error Code Registry" />
+    <meta name="twitter:description" content="OpenDoc's stable error codes, with their severity, context policy and evolution rules. A code's meaning never changes and a code is never recycled." />
+    <meta name="twitter:image" content="https://opendoc.casualoffice.org/social/reference.png" />
+    <meta name="twitter:image:alt" content="OpenDoc: Architecture, SDK and design documents. Generated from the repository's own Markdown, so a page and its source cannot disagree." />
+
+    <link rel="stylesheet" href="../src/marketing.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://opendoc.casualoffice.org/reference/error-code-registry.html#webpage",
+            "url": "https://opendoc.casualoffice.org/reference/error-code-registry.html",
+            "name": "Error Code Registry — OpenDoc",
+            "headline": "Error Code Registry",
+            "description": "OpenDoc's stable error codes, with their severity, context policy and evolution rules. A code's meaning never changes and a code is never recycled.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://opendoc.casualoffice.org/#website"
+            },
+            "about": {
+              "@id": "https://opendoc.casualoffice.org/#software"
+            },
+            "publisher": {
+              "@id": "https://opendoc.casualoffice.org/#organization"
+            },
+            "license": "https://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://opendoc.casualoffice.org/reference/error-code-registry.html#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "OpenDoc",
+                "item": "https://opendoc.casualoffice.org/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Documentation",
+                "item": "https://opendoc.casualoffice.org/docs.html"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Reference",
+                "item": "https://opendoc.casualoffice.org/reference/index.html"
+              },
+              {
+                "@type": "ListItem",
+                "position": 4,
+                "name": "Error Code Registry",
+                "item": "https://opendoc.casualoffice.org/reference/error-code-registry.html"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="../" aria-label="OpenDoc home" data-i18n-label="site.header.opendocHome">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Open<span class="brand-d">D</span>oc</span>
+          <span class="brand-badge" data-i18n="site.header.preRelease">Pre-release</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation" data-i18n-label="site.header.primaryNavigation">
+          <a href="../" data-nav="overview" data-i18n="site.header.overview">Overview</a>
+          <a href="../editor.html" data-nav="editor" data-i18n="site.header.editor">Editor</a>
+          <a href="../playground.html" data-nav="playground" data-i18n="site.header.playground">Playground</a>
+          <a href="../embedding.html" data-nav="embedding" data-i18n="site.header.embedding">Embedding</a>
+          <a href="../sdk.html" data-nav="sdk" data-i18n="site.header.sdk">SDK</a>
+          <a href="../docs.html" data-nav="docs" aria-current="page" data-i18n="site.header.docs">Docs</a>
+          <a href="../fidelity.html" data-nav="fidelity" data-i18n="site.header.fidelity">Fidelity</a>
+        </nav>
+        <div class="site-header-actions">
+          <!-- The language control. The markup carries only the automatic entry —
+               the one option with words in it, so the one that goes through the seam
+               like every other label here. The nineteen languages are appended by
+               `site_locale.mjs` from `locales.mjs`, because an endonym is a proper
+               noun that must never be translated and so does not belong in a
+               catalogue at all. The control stays `hidden` until that script has
+               run: a picker offering one choice is a dead control (docs/99 §10), and
+               a site whose scripts did not run is English with nothing to choose. -->
+          <label class="site-lang" hidden>
+            <span class="site-lang-icon ms" aria-hidden="true">language</span>
+            <select id="siteLanguage" aria-label="Language" data-i18n-label="site.header.language">
+              <option value="" data-i18n="site.header.languageAutomatic">Automatic</option>
+            </select>
+          </label>
+          <a class="header-link" href="https://github.com/CasualOffice/opendoc" data-i18n="site.header.github">GitHub</a>
+          <a class="header-cta" href="../editor.html" data-i18n="site.header.openEditor">Open the editor</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="doc-reader is-reference">
+      <article class="doc-article">
+        <p class="doc-eyebrow">Reference</p>
+        <h1 id="error-code-registry">Error Code Registry</h1>
+        <p class="doc-lede">Error codes are never recycled. Message wording may improve without a breaking release, but code meaning may not.</p>
+        <p class="doc-provenance">
+          Generated from this repository's own design document:
+          <a href="https://github.com/CasualOffice/opendoc/blob/main/docs/20-ERROR-CODE-REGISTRY.md"><code>docs/20-ERROR-CODE-REGISTRY.md</code></a>
+        </p>
+        <div class="doc-prose">
+        <p class="doc-body"><strong>Status:</strong> Accepted for Phase 0 <strong>Last updated:</strong> 2026-07-24 <strong>Tracker:</strong> F-006</p>
+        <h2 class="doc-h2" id="contract">Contract</h2>
+        <p class="doc-body">Every error crossing the SDK, WASM, C ABI, or serialized operation boundary has:</p>
+        <ul class="doc-list">
+        <li>a stable <code>ODC-NNNN</code> code;</li>
+        <li>a machine-readable category;</li>
+        <li>a severity;</li>
+        <li>a safe human-readable message;</li>
+        <li>optional structured context;</li>
+        <li>an optional internal source chain that is excluded from untrusted output.</li>
+        </ul>
+        <p class="doc-body">Error codes are never recycled. Message wording may improve without a breaking release, but code meaning may not.</p>
+        <h2 class="doc-h2" id="severity">Severity</h2>
+        <div class="doc-table-scroll">
+        <table class="doc-table">
+        <thead>
+        <tr>
+        <th>Severity</th>
+        <th>Meaning</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td><code>warning</code></td>
+        <td>Operation can continue with a documented limitation.</td>
+        </tr>
+        <tr>
+        <td><code>error</code></td>
+        <td>Requested operation failed; session remains valid.</td>
+        </tr>
+        <tr>
+        <td><code>fatal</code></td>
+        <td>Session cannot safely continue.</td>
+        </tr>
+        </tbody>
+        </table>
+        </div>
+        <p class="doc-body">Cancellation is an expected non-fatal error, not a warning or panic.</p>
+        <p class="doc-body"><strong>Severity is a property of the code; terminality is a property of the message carrying it.</strong> The <code>ODC-7xxx</code> collaboration family makes that visible: the same code can arrive in a message that ends the session or in one the connection survives, and <code>casual_doc_transaction::protocol::Refusal</code> answers <code>is_terminal</code> and <code>is_retryable</code> separately for exactly that reason. Collapsing the two is how a client comes to retry something it must never send again. See <code>152</code> §5.6.</p>
+        <h2 class="doc-h2" id="initial-registry">Initial Registry</h2>
+        <div class="doc-table-scroll">
+        <table class="doc-table">
+        <thead>
+        <tr>
+        <th>Code</th>
+        <th>Name</th>
+        <th>Severity</th>
+        <th>Meaning</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td><code>ODC-0001</code></td>
+        <td><code>invalid_argument</code></td>
+        <td>error</td>
+        <td>A public argument is malformed or inconsistent.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-0002</code></td>
+        <td><code>invalid_configuration</code></td>
+        <td>error</td>
+        <td>Engine or session configuration is invalid.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-0003</code></td>
+        <td><code>unsupported</code></td>
+        <td>error</td>
+        <td>The requested operation is not implemented or allowed in the active profile.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-0004</code></td>
+        <td><code>cancelled</code></td>
+        <td>error</td>
+        <td>A cancellable operation was stopped without corrupting session state.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-1001</code></td>
+        <td><code>malformed_document</code></td>
+        <td>error</td>
+        <td>Input cannot be represented as a valid normalized document.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-1002</code></td>
+        <td><code>unsupported_content</code></td>
+        <td>warning</td>
+        <td>Content is not fully supported but may be preserved or flattened.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-1003</code></td>
+        <td><code>resource_limit</code></td>
+        <td>error</td>
+        <td>A configured parser or runtime resource limit was exceeded.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-1004</code></td>
+        <td><code>policy_denied</code></td>
+        <td>error</td>
+        <td>Host or runtime security policy denied the action.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-1005</code></td>
+        <td><code>external_resource_denied</code></td>
+        <td>warning</td>
+        <td>An external relationship was not fetched under the default policy.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-2001</code></td>
+        <td><code>stale_revision</code></td>
+        <td>error</td>
+        <td>A transaction base revision does not match the session revision.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-2002</code></td>
+        <td><code>invalid_position</code></td>
+        <td>error</td>
+        <td>A position does not resolve to a valid boundary.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-2003</code></td>
+        <td><code>empty_transaction</code></td>
+        <td>error</td>
+        <td>A transaction contains no effective operations.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-2004</code></td>
+        <td><code>invalid_text_input</code></td>
+        <td>error</td>
+        <td>Text contains a control requiring a different structural command.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-2005</code></td>
+        <td><code>invariant_violation</code></td>
+        <td>fatal</td>
+        <td>Committed or imported model state violates a required invariant.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-2006</code></td>
+        <td><code>history_empty</code></td>
+        <td>error</td>
+        <td>The requested undo or redo stack has no entry.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-3001</code></td>
+        <td><code>resource_unavailable</code></td>
+        <td>error</td>
+        <td>A required font, image, or host resource is unavailable.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-4001</code></td>
+        <td><code>layout_failed</code></td>
+        <td>error</td>
+        <td>Layout could not complete for the requested content/configuration.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-5001</code></td>
+        <td><code>render_failed</code></td>
+        <td>error</td>
+        <td>A renderer failed without invalidating document state.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-6001</code></td>
+        <td><code>import_failed</code></td>
+        <td>error</td>
+        <td>Format import failed after input passed initial sniffing.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-6002</code></td>
+        <td><code>export_failed</code></td>
+        <td>error</td>
+        <td>Format export failed; existing session state remains valid.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7001</code></td>
+        <td><code>collaboration_conflict</code></td>
+        <td>error</td>
+        <td>A remote operation cannot be safely applied or rebased. The replica's own pending work is kept and the session asks the host for a snapshot to replay it onto (<code>recoveryRequired</code>, <code>docs/169</code>).</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7002</code></td>
+        <td><code>collaboration_protocol_version</code></td>
+        <td>fatal</td>
+        <td>The two ends do not speak the same protocol version. Terminal, and <strong>never retried</strong> — a client that retries a version mismatch loops for ever.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7003</code></td>
+        <td><code>collaboration_not_authorised</code></td>
+        <td>fatal</td>
+        <td>The session is not authorised. Deliberately undetailed: detail is useful to an operator in a log and useful to an attacker in a response.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7004</code></td>
+        <td><code>collaboration_read_only</code></td>
+        <td>error</td>
+        <td>This participant may read but not write. Enforced at the operation, not by hiding a control.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7005</code></td>
+        <td><code>collaboration_not_saving</code></td>
+        <td>error</td>
+        <td>The ordered session cannot persist work. <em>Copy it out.</em> Distinct from <code>ODC-7001</code> because the two ask the user for opposite things.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7006</code></td>
+        <td><code>collaboration_too_far_behind</code></td>
+        <td>error</td>
+        <td>The participant is behind the retained history and cannot be caught up by replay. Its unacknowledged work is <strong>kept</strong>: the outcome is <code>recoveryRequired</code>, the optimistic document and log stay intact, and the host's snapshot is replayed under them (<code>docs/169</code>). The reader is told their work is kept, never that it was lost (RC-13).</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7007</code></td>
+        <td><code>collaboration_malformed</code></td>
+        <td>error</td>
+        <td>The message could not be read. The sender must <strong>not</strong> send the same bytes again.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7008</code></td>
+        <td><code>collaboration_id_collision</code></td>
+        <td>error</td>
+        <td>An arriving operation introduces an identity this replica already holds, or one minted outside the sender's own identity space. Refused rather than applied, because applying it overwrites a node somebody else minted.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7009</code></td>
+        <td><code>collaboration_stale_base</code></td>
+        <td>error</td>
+        <td>The submission was written against an ordered position the document has moved past. Nothing is lost: the client rebases it and resubmits with the same sequence number.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7010</code></td>
+        <td><code>collaboration_room_full</code></td>
+        <td>fatal</td>
+        <td>The room already holds as many participants as it admits, so this connection was not admitted. Terminal for this connection and <strong>not</strong> retryable on it — a client that resends the same join down the same socket spins — but a room's occupancy is a property of a moment, so a later connection may be admitted. Separate from <code>ODC-7003</code> because only one of the two is worth waiting out.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-7011</code></td>
+        <td><code>collaboration_access_change_refused</code></td>
+        <td>error</td>
+        <td>A request to change what another participant may do was refused. <strong>Deliberately undetailed</strong>, carrying none of <code>AccessChangeRefusal</code>'s five distinctions, for the reason <code>ODC-7003</code> gives: what an attacker would be enumerating here is a <em>ceiling</em>, one request at a time. Not terminal — the session is otherwise fine, and dropping a co-editing connection over a refused administrative request would cost the reader their unsent work — and not retryable, because nothing about resending it would change the answer. Every one of the five is unreachable from an honest chrome, so a reader never meets this code; the relay returns the distinction for an operator's log.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-8001</code></td>
+        <td><code>plugin_failed</code></td>
+        <td>error</td>
+        <td>A plugin returned an error or violated its declared contract.</td>
+        </tr>
+        <tr>
+        <td><code>ODC-9001</code></td>
+        <td><code>internal</code></td>
+        <td>fatal</td>
+        <td>An unexpected internal failure occurred.</td>
+        </tr>
+        </tbody>
+        </table>
+        </div>
+        <h2 class="doc-h2" id="context-policy">Context Policy</h2>
+        <p class="doc-body">Structured context uses allowlisted fields such as:</p>
+        <ul class="doc-list">
+        <li><code>operation</code>;</li>
+        <li><code>revision</code>;</li>
+        <li><code>node_id</code>;</li>
+        <li><code>part_name</code>;</li>
+        <li><code>limit_name</code>;</li>
+        <li><code>limit_value</code>;</li>
+        <li><code>observed_value</code>;</li>
+        <li><code>feature</code>;</li>
+        <li><code>format</code>.</li>
+        </ul>
+        <p class="doc-body">Document text, credentials, URLs with tokens, raw XML, and file-system paths are not included by default.</p>
+        <h2 class="doc-h2" id="evolution">Evolution</h2>
+        <p class="doc-body">New codes are appended to the appropriate range. Removing a code requires retaining a documented tombstone. Bindings expose the string code exactly and may additionally expose category enums whose unknown variant remains forward-compatible.</p>
+        </div>
+      </article>
+      <aside class="doc-rail" aria-label="Reference documentation">
+        <div class="doc-rail-inner">
+          <p class="doc-rail-title">Reference</p>
+          <ul class="doc-rail-list">
+            <li><a href="./index.html">All reference docs</a></li>
+          </ul>
+          <p class="doc-rail-title">Architecture</p>
+          <ul class="doc-rail-list">
+            <li><a href="./architecture.html">Target architecture</a></li>
+            <li><a href="./docx-package-reader.html">DOCX package reader</a></li>
+            <li><a href="./disposition-taxonomy.html">Import dispositions</a></li>
+            <li><a href="./pdf-export-and-print.html">PDF export and print</a></li>
+            <li><a href="./deployment-containers-and-configuration.html">Deployment and containers</a></li>
+          </ul>
+          <p class="doc-rail-title">SDK</p>
+          <ul class="doc-rail-list">
+            <li><a href="./sdk-api-spec.html">SDK API specification</a></li>
+            <li><a class="is-active" href="./error-code-registry.html">Error code registry</a></li>
+            <li><a href="./embeddability-plan.html">Embeddability, in three phases</a></li>
+            <li><a href="./three-sdk-products.html">Three SDK products</a></li>
+          </ul>
+          <p class="doc-rail-title">Editor</p>
+          <ul class="doc-rail-list">
+            <li><a href="./command-registry.html">Command registry</a></li>
+          </ul>
+          <p class="doc-rail-title">Project</p>
+          <ul class="doc-rail-list">
+            <li><a href="./glossary.html">Glossary</a></li>
+            <li><a href="./contributing.html">Contributing</a></li>
+            <li><a href="./security.html">Security policy</a></li>
+          </ul>
+        </div>
+      </aside>
+      <aside class="doc-toc" aria-label="On this page">
+        <div class="doc-toc-inner">
+          <p class="doc-toc-title">On this page</p>
+          <ul class="doc-toc-list">
+            <li><a href="#contract">Contract</a></li>
+            <li><a href="#severity">Severity</a></li>
+            <li><a href="#initial-registry">Initial Registry</a></li>
+            <li><a href="#context-policy">Context Policy</a></li>
+            <li><a href="#evolution">Evolution</a></li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        <div class="site-footer-brand">
+          <a class="brand" href="../" aria-label="OpenDoc home" data-i18n-label="site.header.opendocHome">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">Open<span class="brand-d">D</span>oc</span>
+          </a>
+          <p class="site-footer-tagline" data-i18n="site.footer.tagline">An Apache-2.0 document editor and engine you can embed, run locally and edit together.</p>
+        </div>
+        <nav class="site-footer-cols" aria-label="Footer" data-i18n-label="site.footer.navigation">
+          <div class="site-footer-col">
+            <p class="site-footer-head" data-i18n="site.footer.product">Product</p>
+            <a href="../editor.html" data-i18n="site.header.editor">Editor</a>
+            <a href="../playground.html" data-i18n="site.header.playground">Playground</a>
+            <a href="../embedding.html" data-i18n="site.header.embedding">Embedding</a>
+            <a href="../sdk.html" data-i18n="site.header.sdk">SDK</a>
+          </div>
+          <div class="site-footer-col">
+            <p class="site-footer-head" data-i18n="site.footer.learn">Learn</p>
+            <a href="../docs.html" data-i18n="site.header.docs">Docs</a>
+            <a href="../fidelity.html" data-i18n="site.header.fidelity">Fidelity</a>
+            <a href="../reference/index.html" data-i18n="site.footer.reference">Reference</a>
+          </div>
+          <div class="site-footer-col">
+            <p class="site-footer-head" data-i18n="site.footer.project">Project</p>
+            <a href="https://github.com/CasualOffice/opendoc" data-i18n="site.footer.github">GitHub</a>
+            <a href="../reference/security.html" data-i18n="site.footer.security">Security</a>
+            <a href="../reference/contributing.html" data-i18n="site.footer.contributing">Contributing</a>
+          </div>
+        </nav>
+        <div class="site-footer-base">
+          <span class="site-footer-copy" data-i18n="site.footer.copyright">© 2026 CasualOffice — developed by the CasualOffice Team</span>
+          <span class="site-footer-copy" data-i18n="site.footer.licence">Apache-2.0 · contributions welcome under the same licence</span>
+        </div>
+      </div>
+    </footer>
+    <script>
+      // Warm the engine on INTENT, not on arrival. The editor's wasm is the largest
+      // thing this project ships, and it cannot start downloading until the editor
+      // page is navigated to and its module graph resolves. Prefetching it when a
+      // visitor hovers or focuses a link to the editor moves that transfer into the
+      // seconds they spend deciding, so the editor has it in cache on arrival.
+      //
+      // Deliberately not unconditional: a visitor who only reads the docs should
+      // never pay for the engine. `prefetch` is also the low-priority hint, so it
+      // yields to anything this page still needs, and `save-data` opts out entirely.
+      (() => {
+        if (navigator.connection?.saveData) return;
+        let warmed = false;
+        const warm = () => {
+          if (warmed) return;
+          warmed = true;
+          const link = document.createElement("link");
+          link.rel = "prefetch";
+          link.as = "fetch";
+          link.crossOrigin = "anonymous";
+          link.href = "../pkg/casual_doc_wasm_bg.wasm";
+          document.head.appendChild(link);
+        };
+        for (const anchor of document.querySelectorAll('a[href*="editor.html"]')) {
+          anchor.addEventListener("pointerenter", warm, { once: true, passive: true });
+          anchor.addEventListener("focus", warm, { once: true, passive: true });
+          anchor.addEventListener("touchstart", warm, { once: true, passive: true });
+        }
+      })();
+    </script>
+    <script type="module" src="../src/site_locale.mjs"></script>
+    <script type="module" src="../src/site_motion.mjs"></script>
+  </body>
+</html>

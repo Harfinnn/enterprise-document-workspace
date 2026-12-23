@@ -2,6 +2,7 @@ import { UserCircle } from "lucide-react";
 
 import { getNavigationForUser } from "./dashboard.navigation";
 import type { DashboardUser, WorkspaceRole } from "./dashboard.types";
+import { normalizeRoleCode } from "./role-code";
 
 interface DashboardOverviewProps {
   user: DashboardUser;
@@ -18,7 +19,7 @@ interface OverviewContent {
 }
 
 const rolePriority: WorkspaceRole[] = [
-  "IT_SUPERADMIN",
+  "SUPERADMIN",
   "DOCUMENT_CONTROL",
   "MANAGEMENT",
   "DEPARTMENT_HEAD",
@@ -26,7 +27,7 @@ const rolePriority: WorkspaceRole[] = [
 ];
 
 const overviewContent: Record<WorkspaceRole, OverviewContent> = {
-  IT_SUPERADMIN: {
+  SUPERADMIN: {
     workspaceLabel: "System Administration Workspace",
     heroTitle: "Manage your enterprise workspace.",
     heroDescription:
@@ -80,7 +81,7 @@ const overviewContent: Record<WorkspaceRole, OverviewContent> = {
 function getPrimaryRole(user: DashboardUser): WorkspaceRole {
   return (
     rolePriority.find((role) =>
-      user.roles.some((userRole) => userRole.code === role),
+      user.roles.some((userRole) => normalizeRoleCode(userRole.code) === role),
     ) ?? "USER"
   );
 }

@@ -39,7 +39,7 @@ export class AccessControlController {
   @RequirePermissions('organizational-insights.read')
   async getOrganizationalInsights(@CurrentUser() user: AuthenticatedUser) {
     const excludedRoles = [
-      'IT_SUPERADMIN',
+      'SUPERADMIN',
       'DOCUMENT_CONTROL',
       'DEPARTMENT_HEAD',
       'USER',
@@ -83,7 +83,7 @@ export class AccessControlController {
   }
 
   @Get('workflow-role-options')
-  @RequireRoles('IT_SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequireRoles('SUPERADMIN', 'DOCUMENT_CONTROL')
   @RequirePermissions('approval.workflow.manage')
   async findWorkflowRoleOptions() {
     return {

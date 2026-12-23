@@ -4,6 +4,10 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PERMISSION_CATALOG, SYSTEM_ROLES } from './rbac-baseline.js';
 import { AuthorizationStateLockService } from '../src/authorization/services/authorization-state-lock.service.js';
+import {
+  SUPERADMIN_ROLE_CODE,
+  SUPERADMIN_ROLE_CODE_ALIASES,
+} from '../src/auth/role-code.js';
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -62,6 +66,17 @@ async function main() {
   console.log('EDW Permission Seeder');
   console.log('========================================');
 
+  // Fail before catalog or document-type upserts if both transition codes exist.
+  const existingSuperadminAliases = await prisma.role.findMany({
+    where: { code: { in: [...SUPERADMIN_ROLE_CODE_ALIASES] } },
+    select: { id: true, code: true },
+  });
+  if (existingSuperadminAliases.length > 1) {
+    throw new Error(
+      `Role ${SUPERADMIN_ROLE_CODE} dan alias lamanya sama-sama ada; seed dibatalkan sebelum melakukan perubahan.`,
+    );
+  }
+
   // 1. Upsert seluruh katalog permission
   for (const permission of PERMISSION_CATALOG) {
     await prisma.permission.upsert({
@@ -98,10 +113,19 @@ async function main() {
       operation: 'seed.rbac_baseline',
     });
     for (const roleData of SYSTEM_ROLES) {
-      const existingRole = await tx.role.findUnique({
-        where: { code: roleData.code },
+      const lookupCodes = roleData.code === SUPERADMIN_ROLE_CODE
+        ? [...SUPERADMIN_ROLE_CODE_ALIASES]
+        : [roleData.code];
+      const matchingRoles = await tx.role.findMany({
+        where: { code: { in: lookupCodes } },
         select: { id: true, isSystem: true },
       });
+      if (matchingRoles.length > 1) {
+        throw new Error(
+          `Role ${SUPERADMIN_ROLE_CODE} dan alias lamanya sama-sama ada; seed dibatalkan karena role ambigu.`,
+        );
+      }
+      const existingRole = matchingRoles[0];
 
       if (existingRole && !existingRole.isSystem) {
         throw new Error(
@@ -112,10 +136,9 @@ async function main() {
       if (existingRole) {
         await tx.role.update({
           where: { id: existingRole.id },
-          data: {
-            name: roleData.name,
-            description: roleData.description,
-          },
+          data: roleData.code === SUPERADMIN_ROLE_CODE
+            ? { code: SUPERADMIN_ROLE_CODE }
+            : { name: roleData.name, description: roleData.description },
         });
         console.log(
           `System role tersedia: ${roleData.code} (mapping dipertahankan)`,

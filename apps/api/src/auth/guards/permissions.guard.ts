@@ -8,6 +8,7 @@ import {
 import { Reflector } from "@nestjs/core";
 import {
   PERMISSIONS_KEY,
+  ANY_PERMISSIONS_KEY,
 } from "../decorators/permissions.decorator.js";
 import type {
   AuthenticatedUser,
@@ -26,9 +27,18 @@ export class PermissionsGuard implements CanActivate {
       this.reflector.getAllAndOverride<string[]>(
         PERMISSIONS_KEY,
         [context.getHandler(), context.getClass()],
-      );
+      ) ?? [];
 
-    if (!requiredPermissions || requiredPermissions.length === 0) {
+    const anyPermissions =
+      this.reflector.getAllAndOverride<string[]>(
+        ANY_PERMISSIONS_KEY,
+        [context.getHandler(), context.getClass()],
+      ) ?? [];
+
+    if (
+      requiredPermissions.length === 0 &&
+      anyPermissions.length === 0
+    ) {
       return true;
     }
 
@@ -44,16 +54,37 @@ export class PermissionsGuard implements CanActivate {
       );
     }
 
-    const hasAllPermissions =
-      await this.permissionService.hasAllPermissions(
-        user.id,
-        requiredPermissions,
+    // Semua permission wajib dimiliki (AND).
+    if (requiredPermissions.length > 0) {
+      const hasAll =
+        await this.permissionService.hasAllPermissions(
+          user.id,
+          requiredPermissions,
+        );
+
+      if (!hasAll) {
+        throw new ForbiddenException(
+          "Anda tidak memiliki permission untuk melakukan tindakan ini.",
+        );
+      }
+    }
+
+    // Minimal satu permission harus dimiliki (OR).
+    if (anyPermissions.length > 0) {
+      const permissionChecks = await Promise.all(
+        anyPermissions.map((permission) =>
+          this.permissionService.hasAllPermissions(
+            user.id,
+            [permission],
+          ),
+        ),
       );
 
-    if (!hasAllPermissions) {
-      throw new ForbiddenException(
-        "Anda tidak memiliki permission untuk melakukan tindakan ini.",
-      );
+      if (!permissionChecks.some(Boolean)) {
+        throw new ForbiddenException(
+          "Anda tidak memiliki permission untuk melakukan tindakan ini.",
+        );
+      }
     }
 
     return true;

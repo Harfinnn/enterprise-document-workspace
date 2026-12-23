@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "../../../services/api";
+import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
@@ -99,6 +100,25 @@ const statusColors: Record<string, string> = {
   ARCHIVED: "bg-slate-200 text-slate-700",
   OBSOLETE: "bg-red-100 text-red-700",
 };
+
+const statusOptions: SelectOption[] = [
+  { value: "", label: "Semua Status" },
+  ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
+];
+
+const classificationOptions: SelectOption[] = [
+  { value: "", label: "Semua Klasifikasi" },
+  ...Object.entries(classificationLabels).map(([value, label]) => ({
+    value,
+    label,
+  })),
+];
+
+const workspaceOptions: SelectOption[] = [
+  { value: "", label: "Semua Workspace" },
+  { value: "PERSONAL", label: "Personal" },
+  { value: "DEPARTMENT", label: "Department" },
+];
 
 function formatDate(value?: string) {
   if (!value) return "-";
@@ -443,50 +463,38 @@ export default function DocumentMonitoring() {
               />
             </div>
 
-            <select
+            <CustomSelect
+              ariaLabel="Filter status dokumen"
+              placeholder="Semua Status"
+              options={statusOptions}
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
+              onChange={(nextValue) => {
+                setStatus(nextValue);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-            >
-              <option value="">Semua Status</option>
-              {Object.entries(statusLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            />
 
-            <select
+            <CustomSelect
+              ariaLabel="Filter klasifikasi dokumen"
+              placeholder="Semua Klasifikasi"
+              options={classificationOptions}
               value={classification}
-              onChange={(event) => {
-                setClassification(event.target.value);
+              onChange={(nextValue) => {
+                setClassification(nextValue);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-            >
-              <option value="">Semua Klasifikasi</option>
-              {Object.entries(classificationLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            />
 
-            <select
+            <CustomSelect
+              ariaLabel="Filter workspace dokumen"
+              placeholder="Semua Workspace"
+              options={workspaceOptions}
               value={workspaceType}
-              onChange={(event) => {
-                setWorkspaceType(event.target.value);
+              onChange={(nextValue) => {
+                setWorkspaceType(nextValue);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-edw-teal"
-            >
-              <option value="">Semua Workspace</option>
-              <option value="PERSONAL">Personal</option>
-              <option value="DEPARTMENT">Department</option>
-            </select>
+            />
 
             <button
               onClick={resetFilters}

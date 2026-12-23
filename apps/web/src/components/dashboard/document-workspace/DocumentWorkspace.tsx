@@ -17,11 +17,17 @@ import {
   Globe,
 } from "lucide-react";
 
+import DatePicker from "../../ui/DatePicker";
+
 import DocumentPreview from "./DocumentPreview";
+import OpenDocEmbedBridge, { type ExportedDocx } from "./OpenDocEmbedBridge";
 import VersionManagement from "../version-management/VersionManagement";
 
 import type { DashboardUser } from "../dashboard.types";
 import { VersionManagementGate } from "../dashboard.authorization";
+import { isSuperadminRoleCode } from "../role-code";
+import { CustomSelect } from "../../ui/CustomSelect";
+import { toast } from "sonner";
 
 type DocumentItem = {
   id: string;
@@ -37,6 +43,7 @@ type DocumentItem = {
   majorVersion: number;
   minorVersion: number;
   sharedToAllAt: string | null;
+  workspaceType: "PERSONAL" | "DEPARTMENT";
 };
 
 type ApiDocument = {
@@ -52,11 +59,19 @@ type ApiDocument = {
   ownerId: string;
   workspaceType: "PERSONAL" | "DEPARTMENT";
   departmentId: string | null;
+  activeApproval?: {
+    id: string;
+    status: "IN_PROGRESS";
+    workingCopyId: string | null;
+    submittedAt: string;
+  } | null;
   owner?: {
     id?: string;
     fullName?: string;
   };
   documentType?: {
+    id?: string;
+    code?: string;
     name?: string;
   };
   department?: {
@@ -167,16 +182,6 @@ type SortOption = "name" | "newest" | "oldest";
 
 type WorkspaceTab = "my-repository" | "department-workspace" | "all-documents";
 
-const categories = [
-  "All Categories",
-  "Policy",
-  "Procedure",
-  "Guideline",
-  "Form",
-  "Report",
-  "Other",
-];
-
 function formatDate(date: string) {
   return new Date(date).toLocaleDateString("id-ID", {
     day: "2-digit",
@@ -191,7 +196,9 @@ interface DocumentWorkspaceProps {
 }
 
 export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
-  const isSuperAdmin = user.roles.some((role) => role.code === "IT_SUPERADMIN");
+  const isSuperAdmin = user.roles.some((role) =>
+    isSuperadminRoleCode(role.code),
+  );
 
   const isDocumentControl = user.roles.some(
     (role) => role.code === "DOCUMENT_CONTROL",
@@ -224,6 +231,9 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
 
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [isOpenDocBridgeOpen, setIsOpenDocBridgeOpen] = useState(false);
+  const [lastOpenDocExport, setLastOpenDocExport] =
+    useState<ExportedDocx | null>(null);
 
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -264,6 +274,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
 
   const canUploadSelectedRevision = Boolean(
     selectedDocument &&
+    !selectedDocument.activeApproval &&
     !selectedDocument.versions?.find((version) => version.isOriginal)
       ?.isObsolete &&
     (selectedDocument.workspaceType === "PERSONAL"
@@ -316,6 +327,7 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   const [revisionExpiredAt, setRevisionExpiredAt] = useState("");
   const [revisionUploading, setRevisionUploading] = useState(false);
   const [revisionError, setRevisionError] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [activeWorkspace, setActiveWorkspace] =
     useState<WorkspaceTab>("my-repository");
 
@@ -361,6 +373,13 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
     sortOption,
     selectedClassification,
   ]);
+
+  const categories = [
+    "All Categories",
+    ...Array.from(
+      new Set(documents.map((document) => document.category).filter(Boolean)),
+    ).sort((a, b) => a.localeCompare(b)),
+  ];
 
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
@@ -478,9 +497,9 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
         expiredAt: "",
       });
 
-      alert("Dokumen berhasil diunggah!");
+      toast.success("Dokumen berhasil diunggah.");
 
-      window.location.reload();
+      window.setTimeout(() => window.location.reload(), 2000);
     } catch (err) {
       setUploadError(
         err instanceof Error
@@ -582,6 +601,13 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
 
     if (!selectedDocument) return;
 
+    if (selectedDocument.activeApproval) {
+      setRevisionError(
+        "Revisi tidak dapat diunggah karena dokumen sedang dalam proses Approval.",
+      );
+      return;
+    }
+
     if (!revisionFile) {
       setRevisionError("Silakan pilih file dokumen terlebih dahulu.");
       return;
@@ -662,6 +688,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
       setRevisionNotes("");
       setRevisionError(null);
       setIsRevisionModalOpen(false);
+
+      toast.success("Revisi dokumen berhasil diunggah.");
     } catch (error) {
       console.error("Gagal mengunggah revisi:", error);
 
@@ -672,6 +700,17 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
       );
     } finally {
       setRevisionUploading(false);
+    }
+  };
+
+  const handleUploadFileSelect = (file: File | null) => {
+    setUploadFile(file);
+
+    if (file && !uploadForm.title) {
+      setUploadForm((prev) => ({
+        ...prev,
+        title: file.name.replace(/\.[^/.]+$/, ""),
+      }));
     }
   };
 
@@ -716,17 +755,20 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
 
         const result: DocumentsApiResponse = await response.json();
 
+        console.log("DOCUMENT API RESPONSE:", result.data);
+
         const mappedDocuments: DocumentItem[] = result.data.map((document) => ({
           id: document.id,
           name: document.title,
           type: document.documentType?.name || "Unknown Type",
-          category: "Other",
+          category: document.documentType?.name || "Other",
           departmentId: document.departmentId,
           department: document.department?.name || "-",
           classification: document.classification || "INTERNAL",
           owner: document.owner?.fullName || "Unknown Owner",
           updatedAt: document.updatedAt,
           sharedToAllAt: document.sharedToAllAt,
+          workspaceType: document.workspaceType,
           status: document.status,
           majorVersion: document.currentMajorVersion,
           minorVersion: document.currentMinorVersion,
@@ -971,20 +1013,30 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   Version Management
                 </button>
               </VersionManagementGate>
-              {canUploadSelectedRevision && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRevisionFile(null);
-                    setRevisionType("MINOR");
-                    setRevisionNotes("");
-                    setRevisionError(null);
-                    setIsRevisionModalOpen(true);
-                  }}
-                  className="rounded-lg bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white"
+              {selectedDocument.activeApproval ? (
+                <div
+                  role="status"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800"
                 >
-                  Upload Revision
-                </button>
+                  Dokumen sedang dalam proses Approval. Upload Revision
+                  dinonaktifkan sampai proses selesai.
+                </div>
+              ) : (
+                canUploadSelectedRevision && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRevisionFile(null);
+                      setRevisionType("MINOR");
+                      setRevisionNotes("");
+                      setRevisionError(null);
+                      setIsRevisionModalOpen(true);
+                    }}
+                    className="rounded-lg bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white"
+                  >
+                    Upload Revision
+                  </button>
+                )
               )}
               <button
                 type="button"
@@ -1017,17 +1069,30 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
           </p>
         </div>
 
-        {canUploadDocument && (
-          <button
-            type="button"
-            onClick={() => setIsUploadModalOpen(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
-          >
-            <Upload size={17} />
-            Upload Document
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canUploadDocument && (
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
+            >
+              <Upload size={17} />
+              Upload Document
+            </button>
+          )}
+        </div>
       </section>
+
+      {lastOpenDocExport && (
+        <p
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800"
+        >
+          DOCX diterima dari OpenDoc: {lastOpenDocExport.name} (
+          {Math.ceil(lastOpenDocExport.bytes.byteLength / 1024)} KB). File belum
+          dikirim ke backend.
+        </p>
+      )}
 
       {/* Repository Summary */}
       {/* Workspace Navigation */}
@@ -1133,40 +1198,44 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
           <div className="flex items-center gap-2">
             <SlidersHorizontal size={16} className="text-slate-400" />
 
-            <select
+            <CustomSelect
               value={selectedCategory}
-              onChange={(event) => {
-                setSelectedCategory(event.target.value);
+              onChange={(value) => {
+                setSelectedCategory(value);
                 setCurrentPage(1);
               }}
-              className="min-w-40 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-edw-teal"
-            >
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
+              options={categories.map((category) => ({
+                value: category,
+                label: category,
+              }))}
+              searchable
+              searchPlaceholder="Cari kategori..."
+              emptyText="Kategori tidak ditemukan"
+              triggerClassName="min-w-40"
+            />
           </div>
 
           {canUploadToAnyDepartment && activeWorkspace !== "my-repository" && (
             <div className="flex items-center gap-2">
-              <select
+              <CustomSelect
                 value={selectedDepartmentId}
-                onChange={(event) => {
-                  setSelectedDepartmentId(event.target.value);
+                onChange={(value) => {
+                  setSelectedDepartmentId(value);
                   setCurrentPage(1);
                 }}
+                placeholder="All Departments"
                 disabled={isLoadingDepartments}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#167D8D]"
-              >
-                <option value="">All Departments</option>
-                {departments.map((department) => (
-                  <option key={department.id} value={department.id}>
-                    {department.name}
-                  </option>
-                ))}
-              </select>
+                searchable
+                searchPlaceholder="Cari department..."
+                emptyText="Department tidak ditemukan"
+                options={[
+                  { value: "", label: "All Departments" },
+                  ...departments.map((department) => ({
+                    value: department.id,
+                    label: department.name,
+                  })),
+                ]}
+              />
             </div>
           )}
 
@@ -1174,36 +1243,36 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
           <div className="flex items-center gap-2">
             <ShieldCheck size={16} className="text-slate-400" />
 
-            <select
+            <CustomSelect
               value={selectedClassification}
-              onChange={(event) => {
-                setSelectedClassification(event.target.value);
+              onChange={(value) => {
+                setSelectedClassification(value);
                 setCurrentPage(1);
               }}
-              className="min-w-40 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-edw-teal"
-            >
-              <option value="All Classifications">All Classifications</option>
-              <option value="PUBLIC">Public</option>
-              <option value="INTERNAL">Internal</option>
-              <option value="CONFIDENTIAL">Confidential</option>
-            </select>
+              options={[
+                { value: "All Classifications", label: "All Classifications" },
+                { value: "PUBLIC", label: "Public" },
+                { value: "INTERNAL", label: "Internal" },
+                { value: "CONFIDENTIAL", label: "Confidential" },
+              ]}
+              triggerClassName="min-w-40"
+            />
           </div>
 
           {/* Sorting */}
           <div className="flex items-center gap-2">
             <ArrowUpDown size={16} className="text-slate-400" />
 
-            <select
+            <CustomSelect
               value={sortOption}
-              onChange={(event) =>
-                setSortOption(event.target.value as SortOption)
-              }
-              className="min-w-36 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-edw-teal"
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="name">Name A-Z</option>
-            </select>
+              onChange={(value) => setSortOption(value as SortOption)}
+              options={[
+                { value: "newest", label: "Newest" },
+                { value: "oldest", label: "Oldest" },
+                { value: "name", label: "Name A-Z" },
+              ]}
+              triggerClassName="min-w-36"
+            />
           </div>
 
           {/* View Mode */}
@@ -1349,11 +1418,21 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                         {document.type}
                       </p>
 
-                      {document.sharedToAllAt && (
-                        <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-edw-cyan/20 px-2.5 py-1 text-[10px] font-semibold text-edw-teal">
-                          <Globe size={12} />
-                          Shared Globally
+                      {activeWorkspace === "all-documents" ? (
+                        <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
+                          {document.sharedToAllAt
+                            ? "Share Document"
+                            : document.workspaceType === "PERSONAL"
+                              ? "My Repository"
+                              : "Document Department"}
                         </span>
+                      ) : (
+                        document.sharedToAllAt && (
+                          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-edw-cyan/20 px-2.5 py-1 text-[10px] font-semibold text-edw-teal">
+                            <Globe size={12} />
+                            Shared Globally
+                          </span>
+                        )
                       )}
 
                       <span className="mt-2 inline-flex rounded-md bg-edw-cyan/20 px-2 py-1 text-[11px] font-semibold text-edw-teal">
@@ -1426,11 +1505,21 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                     {document.name}
                   </h3>
 
-                  {document.sharedToAllAt && (
-                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-edw-cyan/20 px-2.5 py-1 text-[10px] font-semibold text-edw-teal">
-                      <Globe size={12} />
-                      Shared Globally
+                  {activeWorkspace === "all-documents" ? (
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
+                      {document.sharedToAllAt
+                        ? "Share Document"
+                        : document.workspaceType === "PERSONAL"
+                          ? "My Repository"
+                          : "Document Department"}
                     </span>
+                  ) : (
+                    document.sharedToAllAt && (
+                      <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-edw-cyan/20 px-2.5 py-1 text-[10px] font-semibold text-edw-teal">
+                        <Globe size={12} />
+                        Shared Globally
+                      </span>
+                    )
                   )}
 
                   <p className="mt-2 text-xs text-slate-500">
@@ -1591,11 +1680,10 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   Destination Workspace <span className="text-red-500">*</span>
                 </label>
 
-                <select
+                <CustomSelect
                   value={uploadForm.workspaceType}
-                  onChange={(event) => {
-                    const workspaceType = event.target.value as
-                      "PERSONAL" | "DEPARTMENT";
+                  onChange={(value) => {
+                    const workspaceType = value as "PERSONAL" | "DEPARTMENT";
 
                     setUploadForm({
                       ...uploadForm,
@@ -1609,15 +1697,18 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                             : "",
                     });
                   }}
-                  required
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal"
-                >
-                  <option value="PERSONAL">My Repository</option>
-
-                  {canUploadToOwnDepartment && (
-                    <option value="DEPARTMENT">Departments Workspace</option>
-                  )}
-                </select>
+                  options={[
+                    { value: "PERSONAL", label: "My Repository" },
+                    ...(canUploadToOwnDepartment
+                      ? [
+                          {
+                            value: "DEPARTMENT",
+                            label: "Departments Workspace",
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
 
                 <p className="mt-1.5 text-xs text-slate-500">
                   Choose where this document will be stored.
@@ -1632,30 +1723,29 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                       Target Department <span className="text-red-500">*</span>
                     </label>
 
-                    <select
+                    <CustomSelect
                       value={uploadForm.departmentId}
-                      onChange={(event) =>
+                      onChange={(value) =>
                         setUploadForm({
                           ...uploadForm,
-                          departmentId: event.target.value,
+                          departmentId: value,
                         })
+                      }
+                      placeholder={
+                        isLoadingDepartments
+                          ? "Loading departments..."
+                          : "Select target department"
                       }
                       required
                       disabled={isLoadingDepartments}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal disabled:cursor-not-allowed disabled:bg-slate-100"
-                    >
-                      <option value="">
-                        {isLoadingDepartments
-                          ? "Loading departments..."
-                          : "Select target department"}
-                      </option>
-
-                      {departments.map((department) => (
-                        <option key={department.id} value={department.id}>
-                          {department.name}
-                        </option>
-                      ))}
-                    </select>
+                      searchable
+                      searchPlaceholder="Cari department..."
+                      emptyText="Department tidak ditemukan"
+                      options={departments.map((department) => ({
+                        value: department.id,
+                        label: department.name,
+                      }))}
+                    />
                   </div>
                 )}
 
@@ -1682,25 +1772,24 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                     Document Type <span className="text-red-500">*</span>
                   </label>
 
-                  <select
+                  <CustomSelect
                     value={uploadForm.documentTypeId}
-                    onChange={(event) =>
+                    onChange={(value) =>
                       setUploadForm({
                         ...uploadForm,
-                        documentTypeId: event.target.value,
+                        documentTypeId: value,
                       })
                     }
+                    placeholder="Select document type"
                     required
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal"
-                  >
-                    <option value="">Select document type</option>
-
-                    {documentTypes.map((type) => (
-                      <option key={type.id} value={type.id}>
-                        {type.name}
-                      </option>
-                    ))}
-                  </select>
+                    searchable
+                    searchPlaceholder="Cari document type..."
+                    emptyText="Document type tidak ditemukan"
+                    options={documentTypes.map((type) => ({
+                      value: type.id,
+                      label: type.name,
+                    }))}
+                  />
                 </div>
 
                 <div>
@@ -1708,22 +1797,22 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                     Classification <span className="text-red-500">*</span>
                   </label>
 
-                  <select
+                  <CustomSelect
                     value={uploadForm.classification}
-                    onChange={(event) =>
+                    onChange={(value) =>
                       setUploadForm({
                         ...uploadForm,
-                        classification: event.target.value,
+                        classification: value,
                       })
                     }
                     required
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal"
-                  >
-                    <option value="PUBLIC">PUBLIC</option>
-                    <option value="INTERNAL">INTERNAL</option>
-                    <option value="CONFIDENTIAL">CONFIDENTIAL</option>
-                    <option value="RESTRICTED">RESTRICTED</option>
-                  </select>
+                    options={[
+                      { value: "PUBLIC", label: "PUBLIC" },
+                      { value: "INTERNAL", label: "INTERNAL" },
+                      { value: "CONFIDENTIAL", label: "CONFIDENTIAL" },
+                      { value: "RESTRICTED", label: "RESTRICTED" },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -1732,17 +1821,16 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   <label className="mb-1.5 block text-sm font-medium text-slate-700">
                     Document Date <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={uploadForm.documentDate}
-                    onChange={(event) =>
+                    onChange={(value: string) =>
                       setUploadForm({
                         ...uploadForm,
-                        documentDate: event.target.value,
+                        documentDate: value,
                       })
                     }
                     required
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                    clearable={false}
                   />
                 </div>
 
@@ -1751,17 +1839,16 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                     Expired Date{" "}
                     <span className="text-xs text-slate-400">(Optional)</span>
                   </label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={uploadForm.expiredAt}
-                    onChange={(event) =>
+                    onChange={(value: string) =>
                       setUploadForm({
                         ...uploadForm,
-                        expiredAt: event.target.value,
+                        expiredAt: value,
                       })
                     }
                     min={uploadForm.documentDate || undefined}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                    clearable
                   />
                 </div>
               </div>
@@ -1792,14 +1879,54 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                   Document File <span className="text-red-500">*</span>
                 </label>
 
-                <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-8 transition hover:border-edw-teal hover:bg-edw-cyan/10">
+                <label
+                  onDragEnter={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setIsDraggingFile(true);
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setIsDraggingFile(true);
+                  }}
+                  onDragLeave={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    if (
+                      !event.currentTarget.contains(event.relatedTarget as Node)
+                    ) {
+                      setIsDraggingFile(false);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setIsDraggingFile(false);
+
+                    const file = event.dataTransfer.files?.[0] || null;
+                    handleUploadFileSelect(file);
+                  }}
+                  className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 transition ${
+                    isDraggingFile
+                      ? "border-edw-teal bg-edw-cyan/20"
+                      : "border-slate-300 bg-slate-50 hover:border-edw-teal hover:bg-edw-cyan/10"
+                  }`}
+                >
                   <Upload size={28} className="text-edw-teal" />
 
                   <p className="mt-3 text-sm font-medium text-slate-700">
-                    Click to select a file
+                    {isDraggingFile
+                      ? "Drop your file here"
+                      : "Drag & drop your file here"}
                   </p>
 
                   <p className="mt-1 text-xs text-slate-400">
+                    or click to browse files
+                  </p>
+
+                  <p className="mt-2 text-xs text-slate-400">
                     PDF, Word, Excel, PowerPoint • Maximum 20 MB
                   </p>
 
@@ -1808,15 +1935,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                     accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
                     className="hidden"
                     onChange={(event) => {
-                      const file = event.target.files?.[0] || null;
-                      setUploadFile(file);
-
-                      if (file && !uploadForm.title) {
-                        setUploadForm({
-                          ...uploadForm,
-                          title: file.name.replace(/\.[^/.]+$/, ""),
-                        });
-                      }
+                      handleUploadFileSelect(event.target.files?.[0] || null);
+                      event.target.value = "";
                     }}
                   />
                 </label>
@@ -1960,21 +2080,31 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
               </VersionManagementGate>
 
               {/* Upload Revision */}
-              {canUploadSelectedRevision && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRevisionFile(null);
-                    setRevisionType("MINOR");
-                    setRevisionNotes("");
-                    setRevisionError(null);
-                    setIsRevisionModalOpen(true);
-                  }}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-3 text-sm font-semibold text-white transition hover:bg-edw-teal/90 sm:w-auto sm:py-2.5"
+              {selectedDocument.activeApproval ? (
+                <div
+                  role="status"
+                  className="w-full rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 sm:w-auto"
                 >
-                  <Upload size={16} />
-                  Upload Revision
-                </button>
+                  Dokumen sedang dalam proses Approval. Upload Revision
+                  dinonaktifkan sampai proses selesai.
+                </div>
+              ) : (
+                canUploadSelectedRevision && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRevisionFile(null);
+                      setRevisionType("MINOR");
+                      setRevisionNotes("");
+                      setRevisionError(null);
+                      setIsRevisionModalOpen(true);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-3 text-sm font-semibold text-white transition hover:bg-edw-teal/90 sm:w-auto sm:py-2.5"
+                  >
+                    <Upload size={16} />
+                    Upload Revision
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -1993,6 +2123,8 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
           temporaryCopyId={editingWorkingCopy.temporaryCopyId}
           lockToken={editingWorkingCopy.lockToken}
           canSubmitRevision={isDepartmentHead}
+          isDocumentControl={isDocumentControl}
+          activeApproval={selectedDocument.activeApproval ?? null}
           onClose={() => setEditingWorkingCopy(null)}
         />
       )}
@@ -2145,14 +2277,11 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                       Document Date <span className="text-red-500">*</span>
                     </label>
 
-                    <input
-                      type="date"
+                    <DatePicker
                       value={revisionDocumentDate}
-                      onChange={(event) =>
-                        setRevisionDocumentDate(event.target.value)
-                      }
+                      onChange={setRevisionDocumentDate}
                       required
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-edw-navy outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                      clearable={false}
                     />
                   </div>
 
@@ -2164,14 +2293,11 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
                       </span>
                     </label>
 
-                    <input
-                      type="date"
+                    <DatePicker
                       value={revisionExpiredAt}
-                      onChange={(event) =>
-                        setRevisionExpiredAt(event.target.value)
-                      }
+                      onChange={setRevisionExpiredAt}
                       min={revisionDocumentDate || undefined}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-edw-navy outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                      clearable
                     />
                   </div>
                 </div>
@@ -2271,6 +2397,12 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
             </div>
           </div>
         </div>
+      )}
+      {isOpenDocBridgeOpen && (
+        <OpenDocEmbedBridge
+          onClose={() => setIsOpenDocBridgeOpen(false)}
+          onExport={(result) => setLastOpenDocExport(result)}
+        />
       )}
     </div>
   );

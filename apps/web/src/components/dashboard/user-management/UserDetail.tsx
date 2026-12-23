@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { toast } from "sonner";
+
 import type { ManagedUser } from "./user-management.types";
+import { isSuperadminRoleCode } from "../role-code";
+import { useFeedback } from "../../feedback/FeedbackProvider";
+import { InlineFeedback } from "../../feedback/InlineFeedback";
 
 interface UserDetailProps {
   user: ManagedUser;
@@ -36,21 +41,19 @@ export default function UserDetail({
   onDeactivate,
   onResendActivation,
 }: UserDetailProps) {
+  const { confirm } = useFeedback();
   const canEditUser =
     permissions.includes("user.update") ||
     permissions.includes("user.role.assign");
   const canManageStatus = permissions.includes("user.status.manage");
   const canManageActivation = permissions.includes("user.activation.manage");
   const [actionLoading, setActionLoading] = useState(false);
-  const [actionFeedback, setActionFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const roles = user.userRoles?.map((item) => item.role.name).join(", ");
 
-  const isSuperAdmin = user.userRoles?.some(
-    (item) => item.role.name === "IT_SUPERADMIN",
+  const isSuperAdmin = user.userRoles?.some((item) =>
+    isSuperadminRoleCode(item.role.code),
   );
 
   const isPending = !user.emailVerifiedAt;
@@ -113,59 +116,57 @@ export default function UserDetail({
     if (actionLoading) return;
 
     setActionLoading(true);
-    setActionFeedback(null);
+    setActionError(null);
 
     try {
       await action();
-
-      setActionFeedback({
-        type: "success",
-        message: successMessage,
-      });
-    } catch {
-      setActionFeedback({
-        type: "error",
-        message: "Action gagal dilakukan. Silakan coba kembali.",
-      });
+      toast.success(successMessage);
+    } catch (error) {
+      setActionError(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Action gagal dilakukan. Silakan coba kembali.",
+      );
     } finally {
       setActionLoading(false);
     }
   };
 
-  const handleDeactivate = () => {
-    const confirmed = window.confirm(
-      `Apakah Anda yakin ingin menonaktifkan akun ${user.fullName}?`,
-    );
-
-    if (!confirmed) return;
-
-    void executeAction(
-      () => onDeactivate(user),
-      "Account berhasil dinonaktifkan.",
-    );
+  const handleDeactivate = async () => {
+    await confirm({
+      title: "Nonaktifkan akun?",
+      description: `Apakah Anda yakin ingin menonaktifkan akun ${user.fullName}?`,
+      variant: "warning",
+      confirmLabel: "Nonaktifkan",
+      onConfirm: () =>
+        executeAction(
+          () => onDeactivate(user),
+          "Account berhasil dinonaktifkan.",
+        ),
+    });
   };
 
-  const handleActivate = () => {
-    const confirmed = window.confirm(
-      `Apakah Anda yakin ingin mengaktifkan akun ${user.fullName}?`,
-    );
-
-    if (!confirmed) return;
-
-    void executeAction(() => onActivate(user), "Account berhasil diaktifkan.");
+  const handleActivate = async () => {
+    await confirm({
+      title: "Aktifkan akun?",
+      description: `Apakah Anda yakin ingin mengaktifkan akun ${user.fullName}?`,
+      confirmLabel: "Aktifkan",
+      onConfirm: () =>
+        executeAction(() => onActivate(user), "Account berhasil diaktifkan."),
+    });
   };
 
-  const handleResendActivation = () => {
-    const confirmed = window.confirm(
-      `Kirim ulang email aktivasi ke ${user.email}?`,
-    );
-
-    if (!confirmed) return;
-
-    void executeAction(
-      () => onResendActivation(user),
-      "Email aktivasi berhasil dikirim ulang.",
-    );
+  const handleResendActivation = async () => {
+    await confirm({
+      title: "Kirim ulang email aktivasi?",
+      description: `Kirim ulang email aktivasi ke ${user.email}?`,
+      confirmLabel: "Kirim ulang",
+      onConfirm: () =>
+        executeAction(
+          () => onResendActivation(user),
+          "Email aktivasi berhasil dikirim ulang.",
+        ),
+    });
   };
 
   return (
@@ -361,17 +362,10 @@ export default function UserDetail({
               </>
             )}
 
-            {/* Action Feedback */}
-            {actionFeedback && (
-              <div
-                className={`mt-3 rounded-xl border px-4 py-3 text-sm ${
-                  actionFeedback.type === "success"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                    : "border-red-200 bg-red-50 text-red-700"
-                }`}
-              >
-                {actionFeedback.message}
-              </div>
+            {actionError && (
+              <InlineFeedback type="ERROR" className="mt-3 px-4 py-3">
+                {actionError}
+              </InlineFeedback>
             )}
           </div>
         </div>

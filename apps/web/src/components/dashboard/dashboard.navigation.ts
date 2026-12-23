@@ -14,15 +14,16 @@ import {
   ChartNoAxesCombined,
   Inbox,
   FileCog,
-  FileClock,
   Workflow,
   GitCompareArrows,
   FileX,
   Network,
   History,
+  FileSignature,
 } from "lucide-react";
 
 import type { NavigationItem } from "./dashboard.types";
+import { normalizeRoleCode } from "./role-code";
 
 const navigation: NavigationItem[] = [
   // =========================
@@ -32,7 +33,7 @@ const navigation: NavigationItem[] = [
     label: "Overview",
     icon: LayoutDashboard,
     key: "overview",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["SUPERADMIN"],
   },
   {
     label: "Document Management",
@@ -41,19 +42,19 @@ const navigation: NavigationItem[] = [
   },
 
   // =========================
-  // IT SUPERADMIN
+  // SUPERADMIN
   // =========================
   {
     label: "Registration Management",
     icon: ClipboardCheck,
     key: "registrations",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["SUPERADMIN"],
   },
   {
     label: "User Management",
     icon: Users,
     key: "users",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["SUPERADMIN"],
     requiredPermissions: ["user.read"],
   },
   {
@@ -70,35 +71,36 @@ const navigation: NavigationItem[] = [
     label: "Departments",
     icon: Building2,
     key: "departments",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["SUPERADMIN"],
     requiredPermissions: ["department.read"],
   },
   {
     label: "Document Types",
     icon: FileCog,
     key: "document-types",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["SUPERADMIN"],
     requiredPermissions: ["document-type.read"],
   },
   {
     label: "Master Workflow",
     icon: Workflow,
     key: "master-workflow",
-    allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL"],
+    allowedRoles: ["SUPERADMIN", "DOCUMENT_CONTROL"],
     requiredPermissions: ["approval.workflow.manage"],
   },
   {
     label: "Audit Log",
     icon: ClipboardList,
     key: "audit",
-    allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL"],
+    allowedRoles: ["SUPERADMIN", "DOCUMENT_CONTROL"],
     requiredPermissions: ["audit.read"],
   },
   {
     label: "System Settings",
     icon: Settings,
     key: "settings",
-    allowedRoles: ["IT_SUPERADMIN"],
+    allowedRoles: ["SUPERADMIN"],
+    requiredPermissions: ["system.config.read"],
   },
 
   // =========================
@@ -108,7 +110,7 @@ const navigation: NavigationItem[] = [
     label: "Document Comparison",
     icon: GitCompareArrows,
     key: "document-comparison",
-    allowedRoles: ["IT_SUPERADMIN", "DOCUMENT_CONTROL", "DEPARTMENT_HEAD"],
+    allowedRoles: ["SUPERADMIN", "DOCUMENT_CONTROL", "DEPARTMENT_HEAD"],
     requiredPermissions: ["document.version.read"],
   },
   {
@@ -125,16 +127,17 @@ const navigation: NavigationItem[] = [
     requiredPermissions: ["workflow.history.read"],
   },
   {
-    label: "Review Requests",
-    icon: FileClock,
-    key: "review-requests-dc",
-    allowedRoles: ["DOCUMENT_CONTROL"],
-  },
-  {
     label: "Obsolete Documents",
     icon: FileX,
     key: "obsolete-documents",
     allowedRoles: ["DOCUMENT_CONTROL"],
+  },
+  {
+    label: "Signature Management",
+    icon: FileSignature,
+    key: "signature-management",
+    allowedRoles: ["SUPERADMIN", "DOCUMENT_CONTROL", "MANAGEMENT", "DEPARTMENT_HEAD"],
+    requiredPermissions: ["signature.read"],
   },
 
   // =========================
@@ -208,10 +211,11 @@ export function getNavigationForUser(
   roles: readonly string[],
   permissions: string[] = [],
 ): NavigationItem[] {
+  const normalizedRoles = roles.map(normalizeRoleCode);
   return navigation.filter(
     (item) =>
       (!item.allowedRoles ||
-        item.allowedRoles.some((role) => roles.includes(role))) &&
+        item.allowedRoles.some((role) => normalizedRoles.includes(role))) &&
       (!item.requiredPermissions ||
         item.requiredPermissions.every((permission) =>
           permissions.includes(permission),

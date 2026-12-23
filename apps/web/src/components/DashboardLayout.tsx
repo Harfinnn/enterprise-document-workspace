@@ -22,6 +22,11 @@ import DocumentComparison from "./dashboard/document-comparison/DocumentComparis
 import ReviewRequests from "./dashboard/approvals/ReviewRequests";
 import OrganizationalInsights from "./dashboard/organizational-insights/OrganizationalInsights";
 import ApprovalHistory from "./dashboard/approvals/ApprovalHistory";
+import SystemSettings from "./dashboard/settings/SystemSettings";
+import { normalizeRoleCode } from "./dashboard/role-code";
+import SignatureManagement from "./dashboard/signature-management/SignatureManagement";
+import DepartmentReports from "./dashboard/department-reports/DepartmentReports";
+import SharedWithMe from "./dashboard/shared-documents/SharedWithMe";
 
 interface DashboardLayoutProps {
   user: DashboardUser;
@@ -30,7 +35,7 @@ interface DashboardLayoutProps {
 }
 
 const rolePriority: WorkspaceRole[] = [
-  "IT_SUPERADMIN",
+  "SUPERADMIN",
   "DOCUMENT_CONTROL",
   "MANAGEMENT",
   "DEPARTMENT_HEAD",
@@ -50,15 +55,25 @@ export default function DashboardLayout({
   onLogout,
   onUserUpdate,
 }: DashboardLayoutProps) {
-  const role = getPrimaryRole(user);
+  const dashboardUser = useMemo(
+    () => ({
+      ...user,
+      roles: user.roles.map((userRole) => ({
+        ...userRole,
+        code: normalizeRoleCode(userRole.code),
+      })),
+    }),
+    [user],
+  );
+  const role = getPrimaryRole(dashboardUser);
   const workspaceConfig = useMemo(() => getWorkspaceConfig(role), [role]);
   const navigation = useMemo(
     () =>
       getNavigationForUser(
-        user.roles.map((userRole) => userRole.code),
-        user.permissions,
+        dashboardUser.roles.map((userRole) => userRole.code),
+        dashboardUser.permissions,
       ),
-    [user.roles, user.permissions],
+    [dashboardUser.roles, dashboardUser.permissions],
   );
   const defaultMenu = navigation.some(
     (item) => item.key === workspaceConfig.defaultMenu,
@@ -192,7 +207,7 @@ export default function DashboardLayout({
   return (
     <div className="flex h-dvh overflow-hidden bg-slate-50 text-edw-navy">
       <DashboardSidebar
-        user={user}
+        user={dashboardUser}
         activeMenu={visibleMenu}
         sidebarOpen={sidebarOpen}
         sidebarCollapsed={sidebarCollapsed}
@@ -203,7 +218,7 @@ export default function DashboardLayout({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <DashboardHeader
-          user={user}
+          user={dashboardUser}
           pageTitle={
             visibleMenu === "profile"
               ? "My Profile"
@@ -218,38 +233,47 @@ export default function DashboardLayout({
 
         <main className="flex-1 overflow-y-auto p-5 sm:p-8">
           {visibleMenu === "overview" ? (
-            <DashboardOverview user={user} onNavigate={handleMenuChange} />
+            <DashboardOverview
+              user={dashboardUser}
+              onNavigate={handleMenuChange}
+            />
           ) : visibleMenu === "registrations" ? (
             <RegistrationManagement />
           ) : visibleMenu === "users" ? (
-            <UserManagement permissions={user.permissions} />
+            <UserManagement permissions={dashboardUser.permissions} />
           ) : visibleMenu === "roles" ? (
-            <RolesManagement permissions={user.permissions} />
+            <RolesManagement permissions={dashboardUser.permissions} />
           ) : visibleMenu === "departments" ? (
             <DepartmentManagement
-              roles={user.roles.map((userRole) => userRole.code)}
-              permissions={user.permissions}
+              roles={dashboardUser.roles.map((userRole) => userRole.code)}
+              permissions={dashboardUser.permissions}
             />
           ) : visibleMenu === "document-types" ? (
             <DocumentTypesManagement />
           ) : visibleMenu === "obsolete-documents" ? (
             <ObsoleteDocuments />
           ) : visibleMenu === "documents" ? (
-            <DocumentWorkspace user={user} activeMenu={visibleMenu} />
+            <DocumentWorkspace user={dashboardUser} activeMenu={visibleMenu} />
+          ) : visibleMenu === "shared-documents" ? (
+            <SharedWithMe user={dashboardUser} />
           ) : visibleMenu === "document-comparison" ? (
-            <DocumentComparison user={user} />
+            <DocumentComparison user={dashboardUser} />
           ) : visibleMenu === "document-monitoring" ? (
             <DocumentMonitoring />
           ) : visibleMenu === "organizational-insights" ? (
             <OrganizationalInsights />
+          ) : visibleMenu === "department-reports" ? (
+            <DepartmentReports />
           ) : visibleMenu === "approval-inbox" ? (
             <ApprovalInbox
-              actorName={user.fullName}
-              roles={user.roles.map((role) => role.code)}
-              permissions={user.permissions}
+              actorName={dashboardUser.fullName}
+              roles={dashboardUser.roles.map((role) => role.code)}
+              permissions={dashboardUser.permissions}
             />
           ) : visibleMenu === "approval-history" ? (
             <ApprovalHistory />
+          ) : visibleMenu === "signature-management" ? (
+            <SignatureManagement user={dashboardUser} />
           ) : visibleMenu === "review-requests" ||
             visibleMenu === "review-requests-dc" ? (
             <ReviewRequests />
@@ -257,8 +281,10 @@ export default function DashboardLayout({
             <MasterWorkflow />
           ) : visibleMenu === "audit" ? (
             <AuditLog />
+          ) : visibleMenu === "settings" ? (
+            <SystemSettings />
           ) : visibleMenu === "profile" ? (
-            <UserProfile user={user} onUserUpdate={onUserUpdate} />
+            <UserProfile user={dashboardUser} onUserUpdate={onUserUpdate} />
           ) : (
             <div className="mx-auto max-w-7xl rounded-2xl border border-slate-200 bg-white p-8">
               <p className="text-sm font-semibold text-edw-teal">
