@@ -40,6 +40,8 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 
 import { SignatureModule } from './signature/signature.module.js';
 
+import { WatermarkModule } from './watermark/watermark.module.js';
+
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
@@ -77,6 +79,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     SettingsModule,
     NotificationsModule,
     SignatureModule,
+    WatermarkModule,  
   ],
 
   controllers: [AppController],

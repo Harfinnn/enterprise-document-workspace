@@ -25,6 +25,7 @@ import SignatureHistoryDetail from "./SignatureHistoryDetail";
 import { useFeedback } from "../../feedback/FeedbackProvider";
 import { CustomSelect } from "../../ui/CustomSelect";
 import { toast } from "sonner";
+import BackButton from "../../ui/BackButton";
 
 import type {
   IncomingSignatureRequest,
@@ -725,9 +726,7 @@ export default function SignatureManagement({
         selectedManagementTask.id,
         managementRejectReason.trim(),
       );
-      toast.success(
-  "Pengajuan dikembalikan kepada pemohon untuk diperbaiki.",
-);
+      toast.success("Pengajuan dikembalikan kepada pemohon untuk diperbaiki.");
       setSelectedManagementTask(null);
       setManagementReviewNote("");
       setManagementRejectReason("");
@@ -1359,13 +1358,11 @@ export default function SignatureManagement({
                     {/* Detail Header */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <button
-                          type="button"
+                        <BackButton
                           onClick={handleCloseIncomingDetail}
-                          className="mb-2 text-sm font-medium text-edw-teal hover:underline"
-                        >
-                          ← Kembali ke daftar pengajuan
-                        </button>
+                          ariaLabel="Kembali ke daftar pengajuan"
+                          className="mb-2"
+                        />
 
                         <h3 className="text-lg font-bold text-edw-navy">
                           Detail Pengajuan Tanda Tangan
@@ -1992,7 +1989,6 @@ export default function SignatureManagement({
               currentTab === "tasks" &&
               selectedManagementTask && (
                 <div className="space-y-5">
-
                   {managementActionError && (
                     <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                       {managementActionError}
@@ -2003,8 +1999,7 @@ export default function SignatureManagement({
                     <div className="space-y-5">
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <button
-                            type="button"
+                          <BackButton
                             onClick={() => {
                               setSelectedManagementTask(null);
                               setManagementReviewNote("");
@@ -2012,11 +2007,9 @@ export default function SignatureManagement({
                               setManagementActionError("");
                               setManagementPreviewOpen(false);
                             }}
-                            disabled={processingManagementAction}
-                            className="mb-2 text-sm font-medium text-edw-teal hover:underline"
-                          >
-                            ← Kembali ke daftar review
-                          </button>
+                            ariaLabel="Kembali ke daftar review"
+                            className="mb-2"
+                          />
 
                           <h3 className="text-lg font-bold text-edw-navy">
                             Detail Management Review
@@ -2315,20 +2308,16 @@ export default function SignatureManagement({
             {/* Signature Tasks */}
             {!loading && !error && currentTab === "tasks" && selectedTask && (
               <div className="space-y-5">
-
                 {selectedTask ? (
                   <div className="space-y-5">
                     {/* Detail Header */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <button
-                          type="button"
+                        <BackButton
                           onClick={handleCloseTaskDetail}
-                          disabled={processingTask || !canApproveTask}
-                          className="mb-2 text-sm font-medium text-edw-teal hover:underline disabled:opacity-50"
-                        >
-                          ← Kembali ke daftar tugas
-                        </button>
+                          ariaLabel="Kembali ke daftar tugas"
+                          className="mb-2"
+                        />
 
                         <h3 className="text-lg font-bold text-edw-navy">
                           Detail Tugas Tanda Tangan
@@ -2612,7 +2601,6 @@ export default function SignatureManagement({
               !selectedManagementTask &&
               !selectedTask && (
                 <div className="space-y-5">
-
                   {managementActionError && (
                     <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                       {managementActionError}

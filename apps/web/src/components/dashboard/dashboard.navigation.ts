@@ -20,6 +20,7 @@ import {
   Network,
   History,
   FileSignature,
+  Stamp,
 } from "lucide-react";
 
 import type { NavigationItem } from "./dashboard.types";
@@ -87,6 +88,12 @@ const navigation: NavigationItem[] = [
     key: "master-workflow",
     allowedRoles: ["SUPERADMIN", "DOCUMENT_CONTROL"],
     requiredPermissions: ["approval.workflow.manage"],
+  },
+  {
+    label: "Master Watermark",
+    icon: Stamp,
+    key: "watermark-management",
+    requiredPermissions: ["watermark.template.read"],
   },
   {
     label: "Audit Log",

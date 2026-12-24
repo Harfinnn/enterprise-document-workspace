@@ -13,11 +13,10 @@ createRoot(document.getElementById("root")!).render(
     </FeedbackProvider>
 
     <Toaster
-      position="top-right"
+      position="top-center"
       duration={3500}
       visibleToasts={4}
-      closeButton
-      theme="light"
+      theme="dark"
       toastOptions={{
         classNames: {
           toast: "border border-slate-200 shadow-lg rounded-xl font-sans",

@@ -65,6 +65,51 @@ interface SignatureRequestAccess {
 export class SigningWorkingCopyService {
   private readonly logger = new Logger(SigningWorkingCopyService.name);
 
+  private async createWatermarkSnapshot(
+    tx: Prisma.TransactionClient,
+    signatureRequestId: string,
+  ): Promise<void> {
+    const existingSnapshot = await tx.signatureWatermarkSnapshot.findUnique({
+      where: { signatureRequestId },
+      select: { id: true },
+    });
+
+    if (existingSnapshot) {
+      return;
+    }
+
+    const template = await tx.watermarkTemplate.findFirst({
+      where: {
+        isDefault: true,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        version: true,
+        config: true,
+      },
+    });
+
+    if (!template) {
+      this.logger.warn(
+        `Tidak ada template watermark default aktif saat menyelesaikan SignatureRequest ${signatureRequestId}; snapshot watermark dilewati.`,
+      );
+      return;
+    }
+
+    await tx.signatureWatermarkSnapshot.createMany({
+      data: [
+        {
+          signatureRequestId,
+          templateId: template.id,
+          templateVersion: template.version,
+          configSnapshot: template.config as Prisma.InputJsonValue,
+        },
+      ],
+      skipDuplicates: true,
+    });
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AuditLogService,
@@ -450,6 +495,21 @@ export class SigningWorkingCopyService {
       throw new ConflictException('Waktu penyelesaian dokumen tidak tersedia.');
     }
 
+    // Ambil konfigurasi master watermark terbaru saat download.
+    const activeWatermarkTemplate =
+      await this.prisma.watermarkTemplate.findFirst({
+        where: {
+          isDefault: true,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          name: true,
+          version: true,
+          config: true,
+        },
+      });
+
     const workspace = await this.prisma.signatureWorkingCopy.findUnique({
       where: { signatureRequestId },
       select: {
@@ -460,6 +520,7 @@ export class SigningWorkingCopyService {
         status: true,
       },
     });
+
     if (!workspace || workspace.status !== 'LOCKED') {
       throw new ConflictException('Signing Working Copy final belum terkunci.');
     }
@@ -469,10 +530,42 @@ export class SigningWorkingCopyService {
       targetRevision: workspace.currentRevision,
       isCurrentPointerRead: true,
     });
-    const downloadBytes = await this.completionWatermark.addCompletionTimestamp(
-      revision.bytes,
-      request.completedAt,
-    );
+
+    const watermarkConfig = activeWatermarkTemplate?.config as
+      | {
+          pages?: {
+            mode?: string;
+          };
+        }
+      | undefined;
+
+    let downloadBytes: Buffer;
+
+    if (!watermarkConfig) {
+      // Fallback jika belum ada template default aktif.
+      downloadBytes = await this.completionWatermark.addCompletionTimestamp(
+        revision.bytes,
+        request.completedAt,
+      );
+    } else if (
+      watermarkConfig.pages?.mode === 'last' ||
+      watermarkConfig.pages?.mode === 'all'
+    ) {
+      downloadBytes = await this.completionWatermark.addConfiguredWatermark(
+        revision.bytes,
+        request.completedAt,
+        activeWatermarkTemplate!.config as unknown as Parameters<
+          typeof this.completionWatermark.addConfiguredWatermark
+        >[2],
+      );
+    } else if (watermarkConfig.pages?.mode === 'selected') {
+      throw new ConflictException(
+        'Mode watermark untuk halaman terpilih belum didukung renderer.',
+      );
+    } else {
+      throw new ConflictException('Mode watermark tidak didukung renderer.');
+    }
+
     await this.auditLogService.log({
       actorUserId,
       action: 'SIGNATURE_FINAL_DOCX_DOWNLOADED',
@@ -484,8 +577,11 @@ export class SigningWorkingCopyService {
         checksumSha256: revision.checksumSha256,
         completedAt: request.completedAt.toISOString(),
         watermarkApplied: true,
+        watermarkTemplateId: activeWatermarkTemplate?.id ?? null,
+        watermarkTemplateVersion: activeWatermarkTemplate?.version ?? null,
       },
     });
+
     return {
       ...revision,
       bytes: downloadBytes,
@@ -1491,6 +1587,7 @@ export class SigningWorkingCopyService {
               'Status request berubah sebelum completion.',
             );
           }
+          await this.createWatermarkSnapshot(tx, signatureRequestId);
           await this.auditLogService.logInTransaction(tx, {
             actorUserId,
             action: 'SIGNATURE_REQUEST_COMPLETED',
@@ -1575,6 +1672,8 @@ export class SigningWorkingCopyService {
           'Status request berubah sebelum completion.',
         );
       }
+
+      await this.createWatermarkSnapshot(tx, signatureRequestId);
 
       await this.auditLogService.logInTransaction(tx, {
         actorUserId,

@@ -21,6 +21,8 @@ import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 
 import { toast } from "sonner";
 
+import BackButton from "../../ui/BackButton";
+
 const HISTORY_ACTION_OPTIONS: SelectOption[] = [
   { value: "ALL", label: "Semua tindakan" },
   { value: "APPROVE", label: "Approve" },
@@ -872,16 +874,16 @@ export default function ApprovalInbox({
                 ))}
               </ol>
             </section>
-            <button
-              type="button"
+            <BackButton
               onClick={backFromDetail}
-              className="rounded-lg border px-4 py-2.5"
-            >
-              Kembali ke Inbox
-            </button>
+              ariaLabel="Kembali ke Approval Inbox"
+            />
           </>
         ) : (
-          <button onClick={backFromDetail}>Kembali ke Inbox</button>
+          <BackButton
+            onClick={backFromDetail}
+            ariaLabel="Kembali ke Approval Inbox"
+          />
         )}
       </div>
     );

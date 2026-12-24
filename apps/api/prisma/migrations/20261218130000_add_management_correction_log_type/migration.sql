@@ -1,2 +1,2 @@
-﻿ALTER TYPE "SignatureCorrectionType"
+ALTER TYPE "SignatureCorrectionType"
 ADD VALUE IF NOT EXISTS 'MANAGEMENT_CORRECTION_REQUESTED';

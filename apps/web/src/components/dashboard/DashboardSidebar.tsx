@@ -46,6 +46,7 @@ const navigationGroups: NavigationGroup[] = [
     keys: [
       "master-workflow",
       "document-types",
+      "watermark-management",
       "document-comparison",
       "approval-inbox",
       "approval-history",

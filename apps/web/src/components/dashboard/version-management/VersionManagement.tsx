@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
   ArchiveX,
   Download,
   Eye,
@@ -31,6 +30,7 @@ import VersionShareButton, {
   canManageDirectShares,
   canShareUsers,
 } from "./VersionShareButton";
+import BackButton from "../../ui/BackButton";
 
 type Props = { documentId: string; user: DashboardUser; onBack: () => void };
 
@@ -424,13 +424,7 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
         <p className="mt-2 text-sm text-slate-600">
           Version Management memerlukan akses dokumen dan permission versi.
         </p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="mt-5 rounded-lg bg-edw-navy px-4 py-2 text-sm font-semibold text-white"
-        >
-          Kembali
-        </button>
+        <BackButton onClick={onBack} ariaLabel="Kembali" />
       </div>
     );
   }
@@ -487,13 +481,11 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
         <p className="text-sm text-red-700">
           {error || "Dokumen tidak ditemukan."}
         </p>
-        <button
-          type="button"
+        <BackButton
           onClick={onBack}
-          className="mt-5 rounded-lg bg-edw-navy px-4 py-2 text-sm font-semibold text-white"
-        >
-          Kembali ke Document Workspace
-        </button>
+          ariaLabel="Kembali ke Document Workspace"
+          className="mt-5"
+        />
       </div>
     );
 
@@ -516,17 +508,16 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
       return (
         <div className="rounded-xl bg-white p-8 text-center text-sm text-slate-600">
           <p>Versi tidak ditemukan.</p>
-          <button
-            type="button"
-            onClick={backFromVersionDetail}
-            className="mt-4 rounded-lg bg-edw-navy px-4 py-2 text-white"
-          >
-            Kembali
-          </button>
+          <BackButton onClick={onBack} ariaLabel="Kembali" />
         </div>
       );
     return (
       <div className="mx-auto max-w-6xl space-y-5">
+        <BackButton
+          onClick={backFromVersionDetail}
+          ariaLabel="Kembali ke Version History"
+        />
+
         <nav className="text-sm text-slate-500">
           <button
             type="button"
@@ -569,13 +560,6 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
             </div>
           ))}
         </dl>
-        <button
-          type="button"
-          onClick={backFromVersionDetail}
-          className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold"
-        >
-          Kembali ke Version History
-        </button>
       </div>
     );
   }
@@ -584,14 +568,12 @@ export default function VersionManagement({ documentId, user, onBack }: Props) {
     <div className="mx-auto max-w-7xl space-y-6">
       <header className="flex flex-col gap-4 rounded-2xl bg-[#071B2B] p-5 text-white shadow-sm sm:flex-row sm:items-start sm:justify-between sm:p-7">
         <div className="min-w-0">
-          <button
-            type="button"
+          <BackButton
             onClick={onBack}
-            className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-[#B9E4E8] hover:text-white"
-          >
-            <ArrowLeft size={16} />
-            Back to Document Workspace
-          </button>
+            ariaLabel="Kembali ke Document Workspace"
+            variant="dark"
+            className="mb-3"
+          />
           <p className="text-xs font-semibold uppercase tracking-wider text-[#B9E4E8]">
             Version Management
           </p>

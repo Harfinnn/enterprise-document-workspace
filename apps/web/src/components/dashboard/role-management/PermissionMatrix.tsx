@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
   ShieldCheck,
   Save,
   Loader2,
@@ -8,6 +7,8 @@ import {
 } from "lucide-react";
 
 import { toast } from "sonner";
+
+import BackButton from "../../ui/BackButton";
 
 interface Permission {
   id: string;
@@ -185,12 +186,10 @@ export default function PermissionMatrix({
       {/* HEADER */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <button
+          <BackButton
             onClick={onBack}
-            className="rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 transition hover:bg-slate-50"
-          >
-            <ArrowLeft size={18} />
-          </button>
+            ariaLabel="Kembali ke daftar role"
+          />
 
           <div>
             <div className="flex flex-wrap items-center gap-2">

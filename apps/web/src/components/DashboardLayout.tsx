@@ -18,6 +18,7 @@ import AuditLog from "./dashboard/audit-log/AuditLog";
 import DocumentMonitoring from "./dashboard/document-monitoring/DocumentMonitoring";
 import ApprovalInbox from "./dashboard/approvals/ApprovalInbox";
 import MasterWorkflow from "./dashboard/approvals/MasterWorkflow";
+import WatermarkManagement from "./dashboard/watermark-management/WatermarkManagement";
 import DocumentComparison from "./dashboard/document-comparison/DocumentComparison";
 import ReviewRequests from "./dashboard/approvals/ReviewRequests";
 import OrganizationalInsights from "./dashboard/organizational-insights/OrganizationalInsights";
@@ -279,6 +280,8 @@ export default function DashboardLayout({
             <ReviewRequests />
           ) : visibleMenu === "master-workflow" ? (
             <MasterWorkflow />
+          ) : visibleMenu === "watermark-management" ? (
+            <WatermarkManagement permissions={dashboardUser.permissions} />
           ) : visibleMenu === "audit" ? (
             <AuditLog />
           ) : visibleMenu === "settings" ? (

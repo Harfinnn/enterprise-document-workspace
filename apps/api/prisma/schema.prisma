@@ -286,6 +286,9 @@ model User {
 
   createdSignatureQrPlacements SignatureRequestQrPlacement[] @relation("SignatureQrPlacementCreator")
 
+  createdWatermarkTemplates WatermarkTemplate[] @relation("WatermarkTemplateCreator")
+  updatedWatermarkTemplates WatermarkTemplate[] @relation("WatermarkTemplateUpdater")
+
   managementReviewRequests SignatureRequest[] @relation("SignatureRequestManagementReviewer")
 
   auditLogs                   AuditLog[]
@@ -947,6 +950,8 @@ model SignatureRequest {
 
   signingWorkingCopy SignatureWorkingCopy?
 
+  watermarkSnapshot SignatureWatermarkSnapshot?
+
   signerQrPlacements SignatureSignerQrPlacement[]
 
   signers          SignatureSigner[]
@@ -1432,4 +1437,47 @@ model SignatureRequestQrPlacement {
   createdBy User @relation("SignatureQrPlacementCreator", fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([createdById, createdAt])
+}
+
+model WatermarkTemplate {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+
+  version   Int     @default(1)
+  config    Json
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+
+  createdById String  @db.Uuid
+  updatedById String? @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdBy User  @relation("WatermarkTemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy User? @relation("WatermarkTemplateUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  snapshots SignatureWatermarkSnapshot[]
+
+  @@index([isActive, isDefault])
+  @@index([createdById])
+  @@map("watermark_templates")
+}
+
+model SignatureWatermarkSnapshot {
+  id                 String @id @default(uuid()) @db.Uuid
+  signatureRequestId String @unique @db.Uuid
+  templateId         String @db.Uuid
+
+  templateVersion Int
+  configSnapshot  Json
+
+  createdAt DateTime @default(now())
+
+  signatureRequest SignatureRequest  @relation(fields: [signatureRequestId], references: [id], onDelete: Restrict)
+  template         WatermarkTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([templateId, createdAt])
+  @@map("signature_watermark_snapshots")
 }

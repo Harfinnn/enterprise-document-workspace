@@ -216,6 +216,35 @@ export const PERMISSION_CATALOG = [
   },
 
   // =====================================================
+  // WATERMARK MANAGEMENT
+  // =====================================================
+  {
+    code: 'watermark.template.read',
+    name: 'Melihat template watermark',
+    module: 'WATERMARK',
+  },
+  {
+    code: 'watermark.template.create',
+    name: 'Membuat template watermark',
+    module: 'WATERMARK',
+  },
+  {
+    code: 'watermark.template.update',
+    name: 'Memperbarui template watermark',
+    module: 'WATERMARK',
+  },
+  {
+    code: 'watermark.template.delete',
+    name: 'Menghapus template watermark',
+    module: 'WATERMARK',
+  },
+  {
+    code: 'watermark.template.set_default',
+    name: 'Menetapkan template watermark default',
+    module: 'WATERMARK',
+  },
+
+  // =====================================================
   // USER
   // =====================================================
   { code: 'user.read', name: 'Melihat pengguna', module: 'USER' },
@@ -446,11 +475,11 @@ type SystemRoleDefinition = {
 
 export const SYSTEM_ROLES = [
   // =====================================================
-  // IT SUPERADMIN
+  // SUPERADMIN
   // =====================================================
   {
     code: 'SUPERADMIN',
-    name: 'IT / Superadmin',
+    name: 'Superadmin',
     description:
       'Administrator teknis EDW yang mengelola pengguna, RBAC, workflow, security, konfigurasi, dan infrastruktur sistem.',
     permissions: [
@@ -549,6 +578,13 @@ export const SYSTEM_ROLES = [
       'security.policy.read',
       'security.policy.manage',
 
+      // WATERMARK
+      'watermark.template.read',
+      'watermark.template.create',
+      'watermark.template.update',
+      'watermark.template.delete',
+      'watermark.template.set_default',
+
       // SYSTEM
       'system.config.read',
       'system.config.manage',
@@ -611,6 +647,13 @@ export const SYSTEM_ROLES = [
       'signature.verify',
       'signature.cancel',
       'signature.history.read',
+
+      // WATERMARK
+      'watermark.template.read',
+      'watermark.template.create',
+      'watermark.template.update',
+      'watermark.template.delete',
+      'watermark.template.set_default',
 
       'classification.read',
     ],

@@ -6,7 +6,6 @@ import {
   Loader2,
   FileText,
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
 } from "lucide-react";
 
@@ -17,6 +16,7 @@ import { generateSignatureQrDataUrl } from "../../../services/signature/signatur
 import { SignatureRequestService } from "../../../services/signature/signature.service";
 import { CustomSelect } from "../../ui/CustomSelect";
 import DatePicker from "../../ui/DatePicker";
+import BackButton from "../../ui/BackButton";
 
 interface SigningWorkspaceStatus {
   workspaceId: string;
@@ -1889,17 +1889,16 @@ export default function DocumentPreview({
           (canEditWorkingCopy || canSubmitRevision) &&
           !submittedRequest && (
             <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-              <button
-                type="button"
+              <BackButton
                 onClick={handleRequestClose}
-                disabled={
+                ariaLabel="Kembali dan tutup editor"
+                variant="dark"
+                className={
                   isSavingDraft || isCheckingDirty || isSubmittingApproval
+                    ? "pointer-events-none opacity-50"
+                    : ""
                 }
-                className="flex h-10 items-center gap-2 rounded-xl border border-white/15 px-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-50 sm:px-4"
-              >
-                <ArrowLeft size={16} />
-                Kembali
-              </button>
+              />
               {saveMessage && (
                 <span
                   role="status"

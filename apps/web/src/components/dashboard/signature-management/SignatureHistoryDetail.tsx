@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowLeft,
   RefreshCw,
   FileText,
   UserRound,
@@ -29,6 +28,8 @@ import type {
   SignatureStoredPlacement,
 } from "./signature.types";
 import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
+
+import BackButton from "../../ui/BackButton";
 
 const PLACEMENT_MODE_OPTIONS: SelectOption<"OVERLAY" | "APPENDIX">[] = [
   { value: "OVERLAY", label: "OVERLAY" },
@@ -625,14 +626,10 @@ export default function SignatureHistoryDetail({
   if (error || !detail) {
     return (
       <div className="space-y-4">
-        <button
-          type="button"
+        <BackButton
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-edw-teal"
-        >
-          <ArrowLeft size={17} />
-          Kembali ke Riwayat
-        </button>
+          ariaLabel="Kembali ke Riwayat"
+        />
 
         <div className="rounded-xl border border-red-200 bg-red-50 p-5">
           <div className="flex items-start gap-3">
@@ -721,14 +718,11 @@ export default function SignatureHistoryDetail({
     <div className="space-y-6">
       {/* Header */}
       <section>
-        <button
-          type="button"
+        <BackButton
           onClick={onBack}
-          className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-edw-teal"
-        >
-          <ArrowLeft size={17} />
-          Kembali ke Riwayat
-        </button>
+          ariaLabel="Kembali ke Riwayat"
+          className="mb-4"
+        />
 
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div>
@@ -1199,14 +1193,10 @@ export default function SignatureHistoryDetail({
 
       {/* Footer */}
       <div className="flex justify-between border-t border-slate-200 pt-4">
-        <button
-          type="button"
+        <BackButton
           onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
-        >
-          <ArrowLeft size={16} />
-          Kembali ke Riwayat
-        </button>
+          ariaLabel="Kembali ke Riwayat"
+        />
 
         <button
           type="button"

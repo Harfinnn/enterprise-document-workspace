@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
-  ArrowLeft,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -18,6 +17,7 @@ import {
 import { apiFetch } from "../../../services/api";
 import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 import DatePicker from "../../ui/DatePicker";
+import BackButton from "../../ui/BackButton";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -532,13 +532,11 @@ export default function ApprovalHistory() {
             <p className="mt-3 text-sm text-rose-700">
               {detailError || "Detail approval tidak ditemukan."}
             </p>
-            <button
-              type="button"
+            <BackButton
               onClick={backFromDetail}
-              className="mt-4 rounded-lg bg-edw-navy px-4 py-2 text-sm font-semibold text-white"
-            >
-              Kembali
-            </button>
+              ariaLabel="Kembali ke Approval History"
+              className="mt-4"
+            />
           </div>
         ) : (
           <>
@@ -805,14 +803,10 @@ export default function ApprovalHistory() {
               </div>
             </section>
 
-            <button
-              type="button"
+            <BackButton
               onClick={backFromDetail}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              <ArrowLeft size={16} />
-              Kembali ke Approval History
-            </button>
+              ariaLabel="Kembali ke Approval History"
+            />
           </>
         )}
       </div>

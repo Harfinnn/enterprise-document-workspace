@@ -12,6 +12,7 @@ import DocumentPreview from "../document-workspace/DocumentPreview";
 import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 
 import { toast } from "sonner";
+import BackButton from "../../ui/BackButton";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -495,13 +496,10 @@ export default function ReviewRequests() {
                 ))}
               </ol>
             </section>
-            <button
-              type="button"
+            <BackButton
               onClick={backFromDetail}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Kembali ke Review Requests
-            </button>
+              ariaLabel="Kembali ke Review Requests"
+            />
           </>
         )}
       </div>
