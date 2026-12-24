@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { toast } from "sonner";
+import PageHeader from "../PageHeader";
 
 import {
   getDepartments,
@@ -265,27 +266,22 @@ export default function DepartmentManagement({
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-edw-teal">Administration</p>
-          <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-            Department Management
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola data dan status departemen organisasi.
-          </p>
-        </div>
-
-        {canCreateDepartment && (
-          <button
-            onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
-          >
-            <Plus size={18} />
-            Tambah Departemen
-          </button>
-        )}
-      </div>
+      <PageHeader
+        icon={Building2}
+        title="Department Management"
+        description="Kelola data dan status departemen organisasi."
+        actions={
+          canCreateDepartment && (
+            <button
+              onClick={openCreateModal}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
+            >
+              <Plus size={18} />
+              Tambah Departemen
+            </button>
+          )
+        }
+      />
 
       {pageError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

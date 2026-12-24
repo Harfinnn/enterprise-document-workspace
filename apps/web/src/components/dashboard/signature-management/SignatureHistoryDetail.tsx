@@ -231,15 +231,13 @@ export default function SignatureHistoryDetail({
   const [error, setError] = useState("");
 
   const loadDetail = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       const response = (await SignatureRequestService.getHistory(
         requestId,
       )) as SignatureHistoryDetailResponse;
 
       setDetail(response.data);
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error
@@ -547,6 +545,7 @@ export default function SignatureHistoryDetail({
 
       setShowCancelModal(false);
       setReason("");
+      setLoading(true);
       await loadDetail();
     } catch (err) {
       setActionError(
@@ -608,7 +607,11 @@ export default function SignatureHistoryDetail({
   };
 
   useEffect(() => {
-    void loadDetail();
+    const timer = window.setTimeout(() => {
+      void loadDetail();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadDetail]);
 
   if (loading) {
@@ -626,10 +629,7 @@ export default function SignatureHistoryDetail({
   if (error || !detail) {
     return (
       <div className="space-y-4">
-        <BackButton
-          onClick={onBack}
-          ariaLabel="Kembali ke Riwayat"
-        />
+        <BackButton onClick={onBack} ariaLabel="Kembali ke Riwayat" />
 
         <div className="rounded-xl border border-red-200 bg-red-50 p-5">
           <div className="flex items-start gap-3">
@@ -1193,10 +1193,7 @@ export default function SignatureHistoryDetail({
 
       {/* Footer */}
       <div className="flex justify-between border-t border-slate-200 pt-4">
-        <BackButton
-          onClick={onBack}
-          ariaLabel="Kembali ke Riwayat"
-        />
+        <BackButton onClick={onBack} ariaLabel="Kembali ke Riwayat" />
 
         <button
           type="button"

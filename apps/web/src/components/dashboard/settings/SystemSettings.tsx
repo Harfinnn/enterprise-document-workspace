@@ -16,6 +16,8 @@ import {
 
 import { toast } from "sonner";
 
+import PageHeader from "../PageHeader";
+
 import { getSystemSettings, updateSystemSettings } from "./settings.service";
 
 import type {
@@ -286,33 +288,23 @@ export default function SystemSettings() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-medium text-edw-teal">
-            <Settings size={16} />
-            Administration
-          </div>
-
-          <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-            System Settings
-          </h1>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola konfigurasi dan perilaku sistem Enterprise Document
-            Workspace.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void loadSettings()}
-          disabled={loading || saving}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-          Refresh
-        </button>
-      </div>
+      {/* Header */}
+      <PageHeader
+        icon={Settings}
+        title="System Settings"
+        description="Kelola konfigurasi dan perilaku sistem Enterprise Document Workspace."
+        actions={
+          <button
+            type="button"
+            onClick={() => void loadSettings()}
+            disabled={loading || saving}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        }
+      />
 
       {pageError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

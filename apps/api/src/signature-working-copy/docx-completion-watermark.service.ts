@@ -62,6 +62,14 @@ function formatCompletionTimestamp(date: Date): string {
   return `${values.day}-${values.month}-${values.year} ${values.hour}:${values.minute} WIB`;
 }
 
+function formatDownloadTimestamp(date: Date): string {
+  if (Number.isNaN(date.getTime())) {
+    throw new Error('Download timestamp tidak valid.');
+  }
+
+  return formatCompletionTimestamp(date);
+}
+
 function escapeXml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -71,7 +79,11 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
-function resolveWatermarkText(text: string, completedAt: Date): string {
+function resolveWatermarkText(
+  text: string,
+  completedAt: Date,
+  downloadedAt: Date,
+): string {
   const replacements: Record<string, string> = {
     '{{COMPLETED_AT}}': formatCompletionTimestamp(completedAt),
     '{{COMPLETION_DATE}}': new Intl.DateTimeFormat('id-ID', {
@@ -80,6 +92,7 @@ function resolveWatermarkText(text: string, completedAt: Date): string {
       month: 'long',
       year: 'numeric',
     }).format(completedAt),
+    '{{DOWNLOADED_AT}}': formatDownloadTimestamp(downloadedAt),
   };
 
   return text.replace(
@@ -614,7 +627,13 @@ export class DocxCompletionWatermarkService {
       throw new Error('Watermark untuk halaman tertentu belum didukung.');
     }
 
-    const text = resolveWatermarkText(config.content.text, completedAt);
+    const downloadedAt = new Date();
+
+    const text = resolveWatermarkText(
+      config.content.text,
+      completedAt,
+      downloadedAt,
+    );
     const zip = await JSZip.loadAsync(originalBytes);
 
     const documentPart = zip.file('word/document.xml');

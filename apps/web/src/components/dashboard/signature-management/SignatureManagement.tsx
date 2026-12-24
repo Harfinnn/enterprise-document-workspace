@@ -26,6 +26,7 @@ import { useFeedback } from "../../feedback/FeedbackProvider";
 import { CustomSelect } from "../../ui/CustomSelect";
 import { toast } from "sonner";
 import BackButton from "../../ui/BackButton";
+import PageHeader from "../PageHeader";
 
 import type {
   IncomingSignatureRequest,
@@ -193,7 +194,7 @@ export default function SignatureManagement({
   >([]);
   const [showCancelRequestModal, setShowCancelRequestModal] = useState(false);
   const [cancelRequestReason, setCancelRequestReason] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   // Submit Request
@@ -325,13 +326,8 @@ export default function SignatureManagement({
 
   const loadData = useCallback(async () => {
     if (!currentTab || !["incoming", "tasks"].includes(currentTab)) {
-      setLoading(false);
-      setError("");
       return;
     }
-
-    setLoading(true);
-    setError("");
 
     try {
       if (currentTab === "incoming") {
@@ -855,7 +851,11 @@ export default function SignatureManagement({
   };
 
   useEffect(() => {
-    void loadData();
+    const timer = window.setTimeout(() => {
+      void loadData();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadData]);
 
   useEffect(() => {
@@ -974,35 +974,26 @@ export default function SignatureManagement({
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Header */}
-      <section>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-edw-teal">
-          Document Governance
-        </p>
-
-        <div className="mt-2 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-edw-navy">
-              Signature Management
-            </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Kelola pengajuan, tugas, dan riwayat tanda tangan dokumen.
-            </p>
-          </div>
-
-          {(currentTab === "incoming" || currentTab === "tasks") && (
+      <PageHeader
+        icon={PenLine}
+        title="Signature Management"
+        description="Kelola pengajuan, tugas, dan riwayat tanda tangan dokumen."
+        actions={
+          (currentTab === "incoming" ||
+            currentTab === "tasks" ||
+            currentTab === "management-review") && (
             <button
               type="button"
               onClick={() => void loadData()}
               disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 shadow-sm transition hover:border-edw-teal hover:text-edw-teal disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
               Refresh
             </button>
-          )}
-        </div>
-      </section>
+          )
+        }
+      />
 
       {availableTabs.length === 0 ? (
         <EmptyState message="Anda belum memiliki akses ke fitur Signature Management." />
@@ -1459,11 +1450,12 @@ export default function SignatureManagement({
 
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (!selectedTask) return;
                                 void loadTaskWorkspace(
                                   selectedTask.signatureRequest.id,
-                                )
-                              }
+                                );
+                              }}
                               disabled={loadingTaskWorkspace}
                               className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                             >

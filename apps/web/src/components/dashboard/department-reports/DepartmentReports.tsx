@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -13,6 +12,8 @@ import {
   Building2,
 } from "lucide-react";
 import { apiFetch } from "../../../services/api";
+
+import PageHeader from "../PageHeader";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -69,10 +70,7 @@ const formatDate = (value: string) =>
     timeStyle: "short",
   }).format(new Date(value));
 
-const DOCUMENT_STATUS: Record<
-  string,
-  { label: string; color: string }
-> = {
+const DOCUMENT_STATUS: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "Draft", color: "bg-slate-100 text-slate-600" },
   IN_REVIEW: {
     label: "Dalam Review",
@@ -187,7 +185,13 @@ export default function DepartmentReports() {
   }, []);
 
   useEffect(() => {
-    void loadReports();
+    const timer = window.setTimeout(() => {
+      void loadReports();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [loadReports]);
 
   if (loading) {
@@ -254,29 +258,22 @@ export default function DepartmentReports() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h2 className="text-lg font-bold text-edw-navy">
-            Department Reports
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Ringkasan dokumen dan proses persetujuan departemen.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          disabled={refreshing}
-          onClick={() => void loadReports(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-edw-navy hover:border-edw-teal disabled:opacity-50"
-        >
-          <RefreshCw
-            size={16}
-            className={refreshing ? "animate-spin" : ""}
-          />
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        icon={Building2}
+        title="Department Reports"
+        description="Ringkasan dokumen dan proses persetujuan departemen."
+        actions={
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void loadReports(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-edw-navy hover:border-edw-teal disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        }
+      />
 
       {error && (
         <div
@@ -295,9 +292,7 @@ export default function DepartmentReports() {
           </div>
           <div>
             <p className="text-xs text-slate-500">Departemen</p>
-            <h3 className="font-bold text-edw-navy">
-              {data.department.name}
-            </h3>
+            <h3 className="font-bold text-edw-navy">{data.department.name}</h3>
             <p className="text-xs text-slate-400">
               Kode: {data.department.code}
             </p>
@@ -403,7 +398,9 @@ export default function DepartmentReports() {
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 p-4">
-          <h3 className="font-bold text-edw-navy">Dokumen Terakhir Diperbarui</h3>
+          <h3 className="font-bold text-edw-navy">
+            Dokumen Terakhir Diperbarui
+          </h3>
           <p className="mt-1 text-xs text-slate-500">
             Maksimal 10 dokumen terbaru dari departemen ini.
           </p>

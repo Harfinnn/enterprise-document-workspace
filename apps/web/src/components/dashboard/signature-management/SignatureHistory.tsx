@@ -115,9 +115,6 @@ export default function SignatureHistory({
   const [error, setError] = useState("");
 
   const loadHistory = useCallback(async (targetPage: number) => {
-    setLoading(true);
-    setError("");
-
     try {
       const response = (await SignatureRequestService.getHistoryList({
         page: targetPage,
@@ -140,7 +137,13 @@ export default function SignatureHistory({
   }, []);
 
   useEffect(() => {
-    void loadHistory(1);
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setError("");
+      void loadHistory(1);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadHistory]);
 
   const handlePageChange = (nextPage: number) => {
@@ -148,6 +151,8 @@ export default function SignatureHistory({
       return;
     }
 
+    setLoading(true);
+    setError("");
     void loadHistory(nextPage);
   };
 
@@ -171,7 +176,11 @@ export default function SignatureHistory({
 
         <button
           type="button"
-          onClick={() => void loadHistory(page)}
+          onClick={() => {
+            setLoading(true);
+            setError("");
+            void loadHistory(page);
+          }}
           disabled={loading}
           className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -202,7 +211,11 @@ export default function SignatureHistory({
 
           <button
             type="button"
-            onClick={() => void loadHistory(page)}
+            onClick={() => {
+              setLoading(true);
+              setError("");
+              void loadHistory(page);
+            }}
             className="text-sm font-semibold text-red-700 hover:underline"
           >
             Coba lagi

@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import WorkflowFormModal from "./components/WorkflowFormModal";
+import PageHeader from "../PageHeader";
 import {
   getWorkflow,
   getWorkflowMasterData,
@@ -340,37 +341,37 @@ export default function MasterWorkflow() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-semibold text-[#167D8D]">
-            <Workflow size={17} />
-            Document Governance
-          </div>
-          <h1 className="mt-2 text-2xl font-bold text-[#071B2B]">
-            Master Workflow
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola alur persetujuan dan pemetaan tipe dokumen.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => void loadWorkflows(true)}
-            disabled={loading || refreshing}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 shadow-sm hover:border-[#167D8D] hover:text-[#167D8D] disabled:opacity-50"
-          >
-            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
-            Refresh
-          </button>
-          <button
-            onClick={() => setFormWorkflow(null)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#167D8D] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#116b79]"
-          >
-            <Plus size={17} />
-            Buat Workflow
-          </button>
-        </div>
-      </div>
+      {/* Page Header */}
+      <PageHeader
+        icon={Workflow}
+        title="Master Workflow"
+        description="Kelola alur persetujuan dan pemetaan tipe dokumen."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void loadWorkflows(true)}
+              disabled={loading || refreshing}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 shadow-sm hover:border-[#167D8D] hover:text-[#167D8D] disabled:opacity-50"
+            >
+              <RefreshCw
+                size={16}
+                className={refreshing ? "animate-spin" : ""}
+              />
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFormWorkflow(null)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#167D8D] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#116b79]"
+            >
+              <Plus size={17} />
+              Buat Workflow
+            </button>
+          </>
+        }
+      />
 
       <div className="grid gap-4 sm:grid-cols-3">
         {[

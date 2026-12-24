@@ -127,8 +127,7 @@ export default function WatermarkPreview({ config }: WatermarkPreviewProps) {
         <span>
           Preview ini adalah <strong>simulasi visual</strong> untuk membantu
           konfigurasi dan bukan render final file DOCX. Posisi, ukuran, rotasi,
-          dan transparansi akhir dapat sedikit berbeda pada Microsoft Word /
-          LibreOffice.
+          dan transparansi akhir dapat sedikit berbeda pada Microsoft Word.
         </span>
       </div>
     </div>

@@ -14,6 +14,7 @@ import {
 
 import PermissionMatrix from "./PermissionMatrix";
 import { useFeedback } from "../../feedback/FeedbackProvider";
+import PageHeader from "../PageHeader";
 
 interface Role {
   id: string;
@@ -116,9 +117,12 @@ export default function RolesManagement({ permissions }: RolesManagementProps) {
     }
     window.history.pushState({ roleSection: tab, roleId }, "", url);
     setActiveTab(tab);
-    if (roleId)
-      setSelectedRole(roles.find((role) => role.id === roleId) || null);
-    else if (tab !== "permissions") setSelectedRole(null);
+    if (roleId) {
+      const matchedRole = roles.find((role) => role.id === roleId);
+      if (matchedRole) setSelectedRole(matchedRole);
+    } else {
+      setSelectedRole(null);
+    }
   };
 
   const handleManageRole = (role: Role) => {
@@ -147,11 +151,38 @@ export default function RolesManagement({ permissions }: RolesManagementProps) {
   }, [roles, canReadRolePermissions, canAssignRolePermissions]);
 
   useEffect(() => {
-    const roleId = new URLSearchParams(window.location.search).get("roleId");
-    if (roleId && activeTab === "permissions") {
-      setSelectedRole(roles.find((role) => role.id === roleId) || null);
-    }
-  }, [activeTab, roles]);
+    const sync = () => {
+      const params = new URLSearchParams(window.location.search);
+      const section = params.get("roleSection");
+
+      const tab =
+        section === "permissions" &&
+        canReadRolePermissions &&
+        canAssignRolePermissions
+          ? "permissions"
+          : "roles";
+
+      setActiveTab(tab);
+
+      const roleId = params.get("roleId");
+
+      if (roleId) {
+        const matchedRole = roles.find((role) => role.id === roleId);
+
+        if (matchedRole) {
+          setSelectedRole(matchedRole);
+        }
+      } else {
+        setSelectedRole(null);
+      }
+    };
+
+    window.addEventListener("popstate", sync);
+
+    return () => {
+      window.removeEventListener("popstate", sync);
+    };
+  }, [roles, canReadRolePermissions, canAssignRolePermissions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -308,35 +339,34 @@ export default function RolesManagement({ permissions }: RolesManagementProps) {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* HEADER */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-edw-navy">
-            Role & Permission
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola role pengguna dan hak akses sistem EDW.
-          </p>
-        </div>
-
-        {activeTab === "roles" && canCreateRole && (
-          <button
-            onClick={() => {
-              setEditingRole(null);
-              setForm({
-                code: "",
-                name: "",
-                description: "",
-              });
-              setError("");
-              setModalOpen(true);
-            }}
-            className="flex items-center justify-center gap-2 rounded-xl bg-[#167D8D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#126979]"
-          >
-            <Plus size={18} />
-            Create Role
-          </button>
-        )}
-      </div>
+      {/* HEADER */}
+      <PageHeader
+        icon={ShieldCheck}
+        title="Role & Permission"
+        description="Kelola role pengguna dan hak akses sistem EDW."
+        actions={
+          activeTab === "roles" &&
+          canCreateRole && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRole(null);
+                setForm({
+                  code: "",
+                  name: "",
+                  description: "",
+                });
+                setError("");
+                setModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
+            >
+              <Plus size={18} />
+              Create Role
+            </button>
+          )
+        }
+      />
 
       {activeTab === "permissions" ? (
         <section className="space-y-4">

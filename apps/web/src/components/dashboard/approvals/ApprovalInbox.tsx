@@ -18,6 +18,7 @@ import {
 import { apiFetch } from "../../../services/api";
 import DocumentPreview from "../document-workspace/DocumentPreview";
 import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
+import PageHeader from "../PageHeader";
 
 import { toast } from "sonner";
 
@@ -891,36 +892,26 @@ export default function ApprovalInbox({
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* PAGE HEADER */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-semibold text-edw-teal">
-            <Inbox size={17} />
-            Document Governance
-          </div>
-
-          <h1 className="mt-2 text-2xl font-bold text-edw-navy">
-            Approval Inbox
-          </h1>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Pengajuan revisi yang menunggu keputusan Document Control.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            void fetchInbox(true);
-            if (canSeeManagementHistory)
-              setHistoryReloadKey((value) => value + 1);
-          }}
-          disabled={loading || refreshing}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-edw-teal hover:text-edw-teal disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        icon={Inbox}
+        title="Approval Inbox"
+        description="Pengajuan revisi yang menunggu keputusan Document Control."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              void fetchInbox(true);
+              if (canSeeManagementHistory)
+                setHistoryReloadKey((value) => value + 1);
+            }}
+            disabled={loading || refreshing}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-edw-teal hover:text-edw-teal disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        }
+      />
 
       {/* SUMMARY */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

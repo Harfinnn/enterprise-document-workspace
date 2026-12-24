@@ -18,6 +18,7 @@ import { apiFetch } from "../../../services/api";
 import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 import DatePicker from "../../ui/DatePicker";
 import BackButton from "../../ui/BackButton";
+import PageHeader from "../PageHeader";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -821,21 +822,13 @@ export default function ApprovalHistory() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+
       {/* PAGE HEADER */}
-
-      <header>
-        <p className="text-sm font-semibold text-edw-teal">
-          Document Governance
-        </p>
-
-        <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-          Approval History
-        </h1>
-
-        <p className="mt-2 text-sm text-slate-500">
-          Rekap seluruh pengajuan dan riwayat proses persetujuan dokumen.
-        </p>
-      </header>
+      <PageHeader
+        icon={History}
+        title="Approval History"
+        description="Rekap seluruh pengajuan dan riwayat proses persetujuan dokumen."
+      />
 
       {/* SUMMARY CARDS */}
 

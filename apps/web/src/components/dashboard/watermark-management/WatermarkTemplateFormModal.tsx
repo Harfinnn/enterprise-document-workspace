@@ -60,14 +60,17 @@ const fontFamilyOptions: SelectOption<string>[] = [
   { value: "Courier New", label: "Courier New" },
 ];
 
-function cloneInitialConfig(template: WatermarkTemplate | null): WatermarkConfig {
+function cloneInitialConfig(
+  template: WatermarkTemplate | null,
+): WatermarkConfig {
   if (!template?.config) {
     return structuredClone(DEFAULT_WATERMARK_CONFIG);
   }
 
   return {
     content: {
-      text: template.config.content?.text ?? DEFAULT_WATERMARK_CONFIG.content.text,
+      text:
+        template.config.content?.text ?? DEFAULT_WATERMARK_CONFIG.content.text,
       placeholders: template.config.content?.placeholders ?? [],
     },
     position: {
@@ -144,7 +147,9 @@ export default function WatermarkTemplateFormModal({
     }
 
     if (!/^#[0-9A-Fa-f]{6}$/.test(config.style.color)) {
-      setLocalError("Warna harus menggunakan format HEX 6 digit (contoh: #64748B).");
+      setLocalError(
+        "Warna harus menggunakan format HEX 6 digit (contoh: #64748B).",
+      );
       return;
     }
 
@@ -306,7 +311,7 @@ export default function WatermarkTemplateFormModal({
                       title={placeholder.description}
                       className="rounded-lg border border-edw-cyan bg-edw-cyan/25 px-2.5 py-1 text-xs font-medium text-edw-teal transition hover:bg-edw-cyan/50"
                     >
-                      + {placeholder.token}
+                      + {placeholder.label}
                     </button>
                   ))}
                 </div>

@@ -6,6 +6,7 @@ import {
   Clock3,
   FileText,
   Search,
+  ClipboardCheck,
 } from "lucide-react";
 import { apiFetch } from "../../../services/api";
 import DocumentPreview from "../document-workspace/DocumentPreview";
@@ -13,6 +14,8 @@ import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 
 import { toast } from "sonner";
 import BackButton from "../../ui/BackButton";
+
+import PageHeader from "../PageHeader";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -319,39 +322,33 @@ export default function ReviewRequests() {
           </div>
         ) : (
           <>
-            <header className="flex flex-col gap-4 rounded-2xl bg-edw-navy p-6 text-white sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-edw-cyan">
-                  {selected.document.documentNumber} ·{" "}
-                  {selected.document.department?.name || "Department"}
-                </p>
-                <h1 className="mt-1 text-2xl font-bold">
-                  {selected.document.title}
-                </h1>
-                <p className="mt-2 text-sm text-slate-300">
-                  {selected.document.documentType.name} · Revisi{" "}
-                  {selected.revisionType || "—"}
-                </p>
-              </div>
+            <div className="space-y-4">
+              <PageHeader
+                icon={FileText}
+                title={selected.document.title}
+                description={`${selected.document.documentNumber} · ${selected.document.department?.name || "Department"} · ${selected.document.documentType.name} · Revisi ${selected.revisionType || "—"}`}
+                actions={
+                  <>
+                    <span className="w-fit rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700">
+                      {statusText[selected.status] || selected.status}
+                    </span>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="w-fit rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold">
-                  {statusText[selected.status] || selected.status}
-                </span>
-
-                {selected.canEditReturnedRevision && selected.workingCopy && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingRevision(true);
-                    }}
-                    className="rounded-lg bg-edw-cyan px-4 py-2 text-sm font-bold text-edw-navy transition hover:bg-white"
-                  >
-                    Edit Revision
-                  </button>
-                )}
-              </div>
-            </header>
+                    {selected.canEditReturnedRevision &&
+                      selected.workingCopy && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRevision(true);
+                          }}
+                          className="rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
+                        >
+                          Edit Revision
+                        </button>
+                      )}
+                  </>
+                }
+              />
+            </div>
 
             {editingRevision && selected.workingCopy && (
               <DocumentPreview
@@ -509,16 +506,11 @@ export default function ReviewRequests() {
   const summary = response?.summary;
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <header>
-        <p className="text-sm font-semibold text-edw-teal">Department Review</p>
-        <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-          Review Requests
-        </h1>
-        <p className="mt-2 text-sm text-slate-500">
-          Daftar pengajuan revisi yang terlihat berdasarkan akses departemen
-          Anda.
-        </p>
-      </header>
+      <PageHeader
+        icon={ClipboardCheck}
+        title="Review Requests"
+        description="Daftar pengajuan revisi yang terlihat berdasarkan akses departemen Anda."
+      />
 
       <section
         className="grid grid-cols-2 gap-3 md:grid-cols-5"

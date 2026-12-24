@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import PageHeader from "../PageHeader";
 
 import { useFeedback } from "../../feedback/FeedbackProvider";
 import {
@@ -103,7 +104,11 @@ export default function WatermarkManagement({
   }, [canRead]);
 
   useEffect(() => {
-    void loadTemplates();
+    const timer = window.setTimeout(() => {
+      void loadTemplates();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadTemplates]);
 
   const filteredTemplates = useMemo(() => {
@@ -238,44 +243,37 @@ export default function WatermarkManagement({
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-edw-teal">
-            Master Configuration
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-            Master Watermark Management
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola template watermark yang diterapkan saat dokumen final DOCX
-            diunduh. Dokumen asli tetap immutable.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadTemplates()}
-            disabled={loading || actionLoading}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-            Muat Ulang
-          </button>
-
-          {canCreate && (
+      {/* Page Header */}
+      <PageHeader
+        icon={Stamp}
+        title="Master Watermark Management"
+        description="Kelola template watermark yang diterapkan saat dokumen final DOCX diunduh. Dokumen asli tetap immutable."
+        actions={
+          <>
             <button
               type="button"
-              onClick={openCreateModal}
-              disabled={actionLoading}
-              className="inline-flex items-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90 disabled:opacity-50"
+              onClick={() => void loadTemplates()}
+              disabled={loading || actionLoading}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
             >
-              <Plus size={16} />
-              Tambah Template
+              <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+              Muat Ulang
             </button>
-          )}
-        </div>
-      </div>
+
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                disabled={actionLoading}
+                className="inline-flex items-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90 disabled:opacity-50"
+              >
+                <Plus size={16} />
+                Tambah Template
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -406,14 +404,16 @@ export default function WatermarkManagement({
               <tbody className="divide-y divide-slate-100">
                 {filteredTemplates.map((template) => {
                   const snapshotCount = template._count?.snapshots ?? 0;
-                  const canDeleteRow = !template.isDefault && snapshotCount === 0;
+                  const canDeleteRow =
+                    !template.isDefault && snapshotCount === 0;
                   const deleteTooltip = template.isDefault
                     ? "Template default tidak dapat dihapus."
                     : snapshotCount > 0
                       ? `Template sudah digunakan pada ${snapshotCount} dokumen.`
                       : "Hapus template";
 
-                  const canSetDefaultRow = !template.isDefault && template.isActive;
+                  const canSetDefaultRow =
+                    !template.isDefault && template.isActive;
                   const setDefaultTooltip = template.isDefault
                     ? "Sudah menjadi template default"
                     : !template.isActive
@@ -432,7 +432,10 @@ export default function WatermarkManagement({
                           </span>
                           {template.isDefault && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              <Star size={11} className="fill-amber-500 text-amber-500" />
+                              <Star
+                                size={11}
+                                className="fill-amber-500 text-amber-500"
+                              />
                               Default
                             </span>
                           )}

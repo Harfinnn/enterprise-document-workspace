@@ -13,6 +13,8 @@ import {
 
 import { getObsoleteDocuments } from "./obsolete-documents.service";
 
+import PageHeader from "../PageHeader";
+
 import type {
   ObsoleteDocument,
   ObsoleteDocumentResponse,
@@ -70,33 +72,23 @@ export default function ObsoleteDocuments() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="rounded-xl bg-amber-100 p-2.5 text-amber-700">
-              <FileClock size={22} />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-edw-navy">
-                Obsolete Documents
-              </h1>
-              <p className="text-sm text-slate-500">
-                Daftar dokumen yang telah ditetapkan sebagai Obsolete.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => fetchDocuments(meta.page)}
-          disabled={loading}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-          Refresh
-        </button>
-      </div>
+      {/* Page Header */}
+      <PageHeader
+        icon={FileClock}
+        title="Obsolete Documents"
+        description="Daftar dokumen yang telah ditetapkan sebagai Obsolete."
+        actions={
+          <button
+            type="button"
+            onClick={() => fetchDocuments(meta.page)}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">

@@ -16,6 +16,8 @@ import {
 
 import { toast } from "sonner";
 
+import PageHeader from "../PageHeader";
+
 import {
   getDocumentTypes,
   createDocumentType,
@@ -235,27 +237,22 @@ export default function DocumentTypesManagement() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-edw-teal">Document Control</p>
-
-          <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-            Document Types
-          </h1>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola master tipe dokumen yang digunakan dalam sistem EDW.
-          </p>
-        </div>
-
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
-        >
-          <Plus size={18} />
-          Tambah Tipe Dokumen
-        </button>
-      </div>
+      {/* Page Header */}
+      <PageHeader
+        icon={FileText}
+        title="Document Types"
+        description="Kelola master tipe dokumen yang digunakan dalam sistem EDW."
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-navy"
+          >
+            <Plus size={18} />
+            Tambah Tipe Dokumen
+          </button>
+        }
+      />
 
       {pageError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

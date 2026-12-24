@@ -23,6 +23,7 @@ import {
 import { apiFetch } from "../../../services/api";
 import { CustomSelect, type SelectOption } from "../../ui/CustomSelect";
 import DatePicker from "../../ui/DatePicker";
+import PageHeader from "../PageHeader";
 
 const limitOptions: SelectOption[] = [
   { value: "10", label: "10 / page" },
@@ -411,32 +412,22 @@ export default function AuditLog() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* PAGE HEADER */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-edw-teal">
-              <ClipboardList size={21} />
-            </div>
-
-            <div>
-              <h1 className="text-xl font-bold text-edw-navy">Audit Log</h1>
-              <p className="mt-0.5 text-sm text-slate-400">
-                Monitor and track workspace activities.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={loading || refreshing}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        icon={ClipboardList}
+        title="Audit Log"
+        description="Monitor and track workspace activities."
+        actions={
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={loading || refreshing}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        }
+      />
 
       {/* STATISTICS */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -518,50 +509,83 @@ export default function AuditLog() {
           </div>
 
           {/* FILTERS */}
-          <div className="mt-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
-                <Filter size={14} />
-                Filters:
+          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <div className="flex size-8 items-center justify-center rounded-lg bg-teal-50 text-edw-teal">
+                  <Filter size={16} />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-edw-navy">
+                    Filter Activities
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Filter berdasarkan aktivitas, entitas, dan periode.
+                  </p>
+                </div>
               </div>
 
-              <input
-                value={query.action}
-                onChange={(event) => updateFilter("action", event.target.value)}
-                placeholder="Action"
-                className="w-32 rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-edw-teal"
-              />
-
-              <input
-                value={query.entityType}
-                onChange={(event) =>
-                  updateFilter("entityType", event.target.value)
-                }
-                placeholder="Entity type"
-                className="w-32 rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-edw-teal"
-              />
-
-              <DatePicker
-                value={query.startDate}
-                onChange={(value: string) => updateFilter("startDate", value)}
-                clearable
-              />
-
-              <DatePicker
-                value={query.endDate}
-                min={query.startDate || undefined}
-                onChange={(value: string) => updateFilter("endDate", value)}
-                clearable
-              />
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-semibold text-edw-teal transition hover:text-edw-navy"
+              >
+                Reset filters
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="self-start text-xs font-semibold text-edw-teal transition hover:text-edw-navy"
-            >
-              Reset filters
-            </button>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="min-w-0">
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">
+                  Action
+                </label>
+                <input
+                  value={query.action}
+                  onChange={(event) =>
+                    updateFilter("action", event.target.value)
+                  }
+                  placeholder="e.g. CREATE, UPDATE"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">
+                  Entity Type
+                </label>
+                <input
+                  value={query.entityType}
+                  onChange={(event) =>
+                    updateFilter("entityType", event.target.value)
+                  }
+                  placeholder="e.g. DOCUMENT, USER"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-edw-teal focus:ring-2 focus:ring-edw-teal/10"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">
+                  Start Date
+                </label>
+                <DatePicker
+                  value={query.startDate}
+                  onChange={(value: string) => updateFilter("startDate", value)}
+                  clearable
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1.5 block text-xs font-medium text-slate-500">
+                  End Date
+                </label>
+                <DatePicker
+                  value={query.endDate}
+                  min={query.startDate || undefined}
+                  onChange={(value: string) => updateFilter("endDate", value)}
+                  clearable
+                />
+              </div>
+            </div>
           </div>
         </div>
 

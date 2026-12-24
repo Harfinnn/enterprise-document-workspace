@@ -371,6 +371,7 @@ export interface SignatureHistorySigner {
 export type SignatureManagementTab =
   | "submit"
   | "incoming"
+  | "management-review"
   | "tasks"
   | "history"
   | "profile";

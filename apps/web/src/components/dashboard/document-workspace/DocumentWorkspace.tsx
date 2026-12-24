@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import DatePicker from "../../ui/DatePicker";
+import PageHeader from "../PageHeader";
 
 import DocumentPreview from "./DocumentPreview";
 import OpenDocEmbedBridge, { type ExportedDocx } from "./OpenDocEmbedBridge";
@@ -1054,23 +1055,12 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Page Header */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-edw-teal">
-            {currentWorkspace.title}
-          </p>
-
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-edw-navy sm:text-3xl">
-            Document Management
-          </h1>
-
-          <p className="mt-2 text-sm text-slate-500">
-            {currentWorkspace.description}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {canUploadDocument && (
+      <PageHeader
+        icon={FolderOpen}
+        title="Document Management"
+        description={currentWorkspace.description}
+        actions={
+          canUploadDocument && (
             <button
               type="button"
               onClick={() => setIsUploadModalOpen(true)}
@@ -1079,9 +1069,9 @@ export default function DocumentWorkspace({ user }: DocumentWorkspaceProps) {
               <Upload size={17} />
               Upload Document
             </button>
-          )}
-        </div>
-      </section>
+          )
+        }
+      />
 
       {lastOpenDocExport && (
         <p

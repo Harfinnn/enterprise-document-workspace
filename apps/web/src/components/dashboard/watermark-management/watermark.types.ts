@@ -71,13 +71,18 @@ export interface UpdateWatermarkTemplatePayload {
 export const WATERMARK_PLACEHOLDERS = [
   {
     token: "{{COMPLETED_AT}}",
-    label: "Waktu Selesai",
+    label: "Tanggal & Waktu Penyelesaian",
     description: "Format: DD-MM-YYYY HH:mm WIB",
   },
   {
     token: "{{COMPLETION_DATE}}",
-    label: "Tanggal Selesai",
+    label: "Tanggal Penyelesaian",
     description: "Format: DD MMMM YYYY",
+  },
+  {
+    token: "{{DOWNLOADED_AT}}",
+    label: "Tanggal & Waktu Download",
+    description: "Waktu dokumen diunduh",
   },
 ] as const;
 
@@ -124,7 +129,20 @@ export function resolveWatermarkPreviewText(
     hourCycle: "h23",
   }).formatToParts(referenceDate);
 
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const downloadedAt =
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(referenceDate) + " WIB";
+
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value]),
+  );
   const completedAt = `${values.day}-${values.month}-${values.year} ${values.hour}:${values.minute} WIB`;
   const completionDate = new Intl.DateTimeFormat("id-ID", {
     timeZone: "Asia/Jakarta",
@@ -136,6 +154,7 @@ export function resolveWatermarkPreviewText(
   const replacements: Record<string, string> = {
     "{{COMPLETED_AT}}": completedAt,
     "{{COMPLETION_DATE}}": completionDate,
+    "{{DOWNLOADED_AT}}": downloadedAt,
   };
 
   return text.replace(

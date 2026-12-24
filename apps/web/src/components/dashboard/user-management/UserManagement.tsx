@@ -28,6 +28,8 @@ import UserEdit from "./UserEdit";
 
 import UserCreate from "./UserCreate";
 
+import PageHeader from "../PageHeader";
+
 import type {
   ManagedUser,
   UserPaginationMeta,
@@ -211,18 +213,14 @@ export default function UserManagement({
   };
 
   useEffect(() => {
-    if (!canReadUsers) {
-      setDepartments([]);
-      setRoles([]);
-      return;
-    }
+    if (!canReadUsers) return;
 
     const timer = setTimeout(() => {
       void fetchUsers(1);
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [fetchUsers]);
+  }, [canReadUsers, fetchUsers]);
 
   useEffect(() => {
     if (!canReadUsers) return;
@@ -296,34 +294,29 @@ export default function UserManagement({
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Page Heading */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-sm font-medium text-edw-teal">Administration</p>
-
-          <h1 className="mt-1 text-2xl font-bold text-edw-navy">
-            User Management
-          </h1>
-
-          <p className="mt-2 text-sm text-slate-500">
-            Kelola akun pengguna dan akses workspace EDW.
-          </p>
-        </div>
-
-        {canReadUsers && canCreateUser && (
-          <button
-            type="button"
-            onClick={() => {
-              setCreateUserError("");
-              setCreatedUserCredentials(null);
-              setIsCreateUserOpen(true);
-            }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-3 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
-          >
-            <UserPlus size={18} />
-            Add User
-          </button>
-        )}
-      </div>
+      {/* Page Heading */}
+      <PageHeader
+        icon={Users}
+        title="User Management"
+        description="Kelola akun pengguna dan akses workspace EDW."
+        actions={
+          canReadUsers &&
+          canCreateUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateUserError("");
+                setCreatedUserCredentials(null);
+                setIsCreateUserOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-edw-teal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-edw-teal/90"
+            >
+              <UserPlus size={18} />
+              Add User
+            </button>
+          )
+        }
+      />
 
       {!canReadUsers ? (
         <div
