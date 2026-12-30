@@ -2,11 +2,11 @@ import { apiFetch } from "../../../services/api";
 import type {
   ApprovalWorkflow,
   MasterDataResponse,
+  WorkflowApprover,
   WorkflowDepartment,
   WorkflowDocumentType,
   WorkflowListResponse,
   WorkflowPayload,
-  WorkflowRole,
 } from "./master-workflow.types";
 
 const API_URL =
@@ -64,17 +64,20 @@ export async function setWorkflowActive(id: string, active: boolean) {
 }
 
 export async function getWorkflowMasterData() {
-  const [rolesResponse, departmentsResponse, documentTypesResponse] = await Promise.all([
-    request<MasterDataResponse<WorkflowRole>>("/access-control/workflow-role-options"),
-    request<{ data: WorkflowDepartment[] }>("/departments/workflow-options").then(
-      (response) => response.data || [],
-    ),
-    request<MasterDataResponse<WorkflowDocumentType>>(
-      "/document-types/workflow-options",
-    ).then((response) => response.data || []),
-  ]);
+  const [approversResponse, departmentsResponse, documentTypesResponse] =
+    await Promise.all([
+      request<MasterDataResponse<WorkflowApprover>>(
+        "/access-control/workflow-approver-options",
+      ),
+      request<{ data: WorkflowDepartment[] }>(
+        "/departments/workflow-options",
+      ).then((response) => response.data || []),
+      request<MasterDataResponse<WorkflowDocumentType>>(
+        "/document-types/workflow-options",
+      ).then((response) => response.data || []),
+    ]);
   return {
-    roles: rolesResponse.data || [],
+    approvers: approversResponse.data || [],
     departments: departmentsResponse,
     documentTypes: documentTypesResponse,
   };

@@ -27,13 +27,23 @@ export interface WorkflowDepartment {
   name: string;
 }
 
+export interface WorkflowApprover {
+  id: string;
+  name: string;
+  email: string;
+  roles?: WorkflowRole[];
+  department?: WorkflowDepartment | null;
+}
+
 export interface WorkflowStep {
   id?: string;
   stepOrder: number;
   name: string;
   actionType: "APPROVAL";
-  approverRoleId: string;
+  approverRoleId?: string;
   approverRole?: WorkflowRole;
+  assignedUserId?: string | null;
+  assignedUser?: WorkflowApprover | null;
   departmentScope: WorkflowDepartmentScope;
   specificDepartmentId?: string | null;
   specificDepartment?: WorkflowDepartment | null;
@@ -74,7 +84,8 @@ export interface WorkflowPayload {
     stepOrder: number;
     name: string;
     actionType: "APPROVAL";
-    approverRoleId: string;
+    assignedUserId?: string;
+    approverRoleId?: string;
     departmentScope: WorkflowDepartmentScope;
     specificDepartmentId?: string;
   }[];

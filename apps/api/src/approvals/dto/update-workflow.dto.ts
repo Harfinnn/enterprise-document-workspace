@@ -33,8 +33,13 @@ class UpdateWorkflowStepDto {
   @IsEnum(ApprovalActionType)
   actionType: ApprovalActionType;
 
+  @IsOptional()
   @IsUUID()
-  approverRoleId: string;
+  approverRoleId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  assignedUserId?: string;
 
   @IsOptional()
   @IsEnum(WorkflowDepartmentScope)

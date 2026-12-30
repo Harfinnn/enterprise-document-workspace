@@ -92,6 +92,16 @@ export class AccessControlController {
     };
   }
 
+  @Get('workflow-approver-options')
+  @RequireRoles('SUPERADMIN', 'DOCUMENT_CONTROL')
+  @RequirePermissions('approval.workflow.manage')
+  async findWorkflowApproverOptions() {
+    return {
+      success: true,
+      data: await this.accessControlService.findWorkflowApproverOptions(),
+    };
+  }
+
   @Get('permissions')
   @RequirePermissions('permission.read')
   async findAllPermissions() {

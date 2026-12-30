@@ -26,10 +26,10 @@ import {
 } from "./master-workflow.service";
 import type {
   ApprovalWorkflow,
+  WorkflowApprover,
   WorkflowDepartment,
   WorkflowDocumentType,
   WorkflowPayload,
-  WorkflowRole,
 } from "./master-workflow.types";
 
 function formatDate(value: string) {
@@ -153,12 +153,32 @@ function WorkflowDetail({
                         Approval
                       </span>
                     </div>
-                    <p className="mt-2 text-sm text-slate-600">
-                      Approver:{" "}
-                      <span className="font-semibold text-slate-800">
-                        {step.approverRole?.name || "Role tidak tersedia"}
-                      </span>
-                    </p>
+                    {step.assignedUser ? (
+                      <div className="mt-2 space-y-0.5 text-sm text-slate-600">
+                        <p>
+                          Approver:{" "}
+                          <span className="font-semibold text-slate-800">
+                            {step.assignedUser.name}
+                          </span>
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {[
+                            step.approverRole?.name,
+                            step.assignedUser.department?.name,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || step.assignedUser.email}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm text-slate-600">
+                        Approver:{" "}
+                        <span className="font-semibold text-amber-700">
+                          Berbasis role —{" "}
+                          {step.approverRole?.name || "Role tidak tersedia"}
+                        </span>
+                      </p>
+                    )}
                     <p className="mt-1 text-xs text-slate-500">
                       {scopeLabel(step.departmentScope)}
                       {step.specificDepartment
@@ -178,12 +198,13 @@ function WorkflowDetail({
 
 export default function MasterWorkflow() {
   const [workflows, setWorkflows] = useState<ApprovalWorkflow[]>([]);
-  const [roles, setRoles] = useState<WorkflowRole[]>([]);
+  const [approvers, setApprovers] = useState<WorkflowApprover[]>([]);
   const [departments, setDepartments] = useState<WorkflowDepartment[]>([]);
   const [documentTypes, setDocumentTypes] = useState<WorkflowDocumentType[]>(
     [],
   );
   const [loading, setLoading] = useState(true);
+  const [masterDataLoading, setMasterDataLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -246,7 +267,7 @@ export default function MasterWorkflow() {
 
         if (!active) return;
 
-        setRoles(data.roles);
+        setApprovers(data.approvers);
         setDepartments(data.departments);
         setDocumentTypes(data.documentTypes);
         setMasterDataError("");
@@ -258,6 +279,10 @@ export default function MasterWorkflow() {
             ? err.message
             : "Master data tidak dapat dimuat.",
         );
+      } finally {
+        if (active) {
+          setMasterDataLoading(false);
+        }
       }
     };
 
@@ -420,7 +445,7 @@ export default function MasterWorkflow() {
             <p className="font-semibold">Master data tidak tersedia</p>
             <p className="mt-1">
               {masterDataError} Pembuatan dan pengubahan workflow memerlukan
-              akses Roles, Departments, dan Document Types.
+              akses Kandidat Approver, Departments, dan Document Types.
             </p>
           </div>
         </div>
@@ -614,7 +639,9 @@ export default function MasterWorkflow() {
       {formWorkflow !== undefined && (
         <WorkflowFormModal
           workflow={formWorkflow}
-          roles={roles}
+          approvers={approvers}
+          approversLoading={masterDataLoading}
+          approversError={masterDataError}
           departments={departments}
           documentTypes={documentTypes}
           saving={saving}

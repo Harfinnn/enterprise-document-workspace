@@ -80,6 +80,70 @@ export class AccessControlService {
     });
   }
 
+  async findWorkflowApproverOptions() {
+    const allowedRoleCodes = ['MANAGEMENT', 'DOCUMENT_CONTROL'];
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        userRoles: {
+          some: {
+            role: {
+              code: { in: allowedRoleCodes },
+              rolePermissions: {
+                some: {
+                  permission: { code: 'approval.execute' },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { fullName: 'asc' },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+        },
+        userRoles: {
+          where: {
+            role: {
+              code: { in: allowedRoleCodes },
+              rolePermissions: {
+                some: {
+                  permission: { code: 'approval.execute' },
+                },
+              },
+            },
+          },
+          select: {
+            role: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return users.map((user) => ({
+      id: user.id,
+      name: user.fullName,
+      email: user.email,
+      roles: user.userRoles.map(({ role }) => role),
+      department: user.department,
+    }));
+  }
+
   async findAllPermissions() {
     const permissions = await this.prisma.permission.findMany({
       orderBy: [{ module: 'asc' }, { code: 'asc' }],

@@ -71,6 +71,39 @@ export class ApprovalsService {
     }
   }
 
+  private canAccessStepByDepartmentScope(params: {
+    userDepartmentId: string | null;
+    documentDepartmentId: string | null;
+    departmentScope: string;
+    specificDepartmentId: string | null;
+    approverRoleCode: string | null | undefined;
+    isRevision: boolean;
+  }): boolean {
+    const isDocumentControlRevision =
+      params.isRevision && params.approverRoleCode === 'DOCUMENT_CONTROL';
+
+    if (isDocumentControlRevision) {
+      return true;
+    }
+
+    if (params.departmentScope === 'DOCUMENT_DEPARTMENT') {
+      return (
+        !!params.userDepartmentId &&
+        params.userDepartmentId === params.documentDepartmentId
+      );
+    }
+
+    if (params.departmentScope === 'SPECIFIC_DEPARTMENT') {
+      return (
+        !!params.specificDepartmentId &&
+        params.userDepartmentId === params.specificDepartmentId
+      );
+    }
+
+    // ANY_DEPARTMENT tidak memiliki pembatasan department.
+    return true;
+  }
+
   private async getApprovalStepRecipientIds(params: {
     approverRoleId: string;
     departmentScope: string;
@@ -82,6 +115,7 @@ export class ApprovalsService {
     const users = await this.prisma.user.findMany({
       where: {
         isActive: true,
+        ...(params.assignedUserId ? { id: params.assignedUserId } : {}),
       },
       select: {
         id: true,
@@ -101,58 +135,211 @@ export class ApprovalsService {
 
     return users
       .filter((user) => {
-        // User harus memiliki role approver yang sesuai.
-        const hasApproverRole = user.userRoles.some(
+        const approverRole = user.userRoles.find(
           ({ role }) => role.id === params.approverRoleId,
-        );
+        )?.role;
 
-        // Assignment hanya berlaku untuk approval dokumen biasa.
-        // Pengajuan revisi tidak dibatasi assignedUserId.
-        if (
-          !params.isRevision &&
-          params.assignedUserId &&
-          user.id !== params.assignedUserId
-        ) {
+        // Jika assignedUserId terisi, HANYA user tersebut yang berhak
+        // (tetap fail closed jika user nonaktif atau kehilangan role approver).
+        if (params.assignedUserId) {
+          return user.id === params.assignedUserId && Boolean(approverRole);
+        }
+
+        if (!approverRole) {
           return false;
         }
 
-        if (!hasApproverRole) {
-          return false;
-        }
-
-        // Revisi dengan role DOCUMENT_CONTROL
-        // tidak dibatasi oleh department.
-        const isDocumentControlRevision =
-          params.isRevision &&
-          user.userRoles.some(
-            ({ role }) =>
-              role.id === params.approverRoleId &&
-              role.code === 'DOCUMENT_CONTROL',
-          );
-
-        if (isDocumentControlRevision) {
-          return true;
-        }
-
-        // Scope mengikuti aturan Approval Inbox.
-        if (params.departmentScope === 'DOCUMENT_DEPARTMENT') {
-          return (
-            !!user.departmentId &&
-            user.departmentId === params.documentDepartmentId
-          );
-        }
-
-        if (params.departmentScope === 'SPECIFIC_DEPARTMENT') {
-          return (
-            !!params.specificDepartmentId &&
-            user.departmentId === params.specificDepartmentId
-          );
-        }
-
-        // ANY_DEPARTMENT tidak memiliki pembatasan department.
-        return true;
+        return this.canAccessStepByDepartmentScope({
+          userDepartmentId: user.departmentId,
+          documentDepartmentId: params.documentDepartmentId,
+          departmentScope: params.departmentScope,
+          specificDepartmentId: params.specificDepartmentId,
+          approverRoleCode: approverRole.code,
+          isRevision: params.isRevision,
+        });
       })
       .map((user) => user.id);
+  }
+
+  private async resolveWorkflowStepApprovers(
+    tx: Prisma.TransactionClient,
+    steps: Array<{
+      name: string;
+      approverRoleId?: string;
+      assignedUserId?: string;
+    }>,
+    options: { requireAssignedUser: boolean },
+  ): Promise<
+    Array<{
+      approverRoleId: string;
+      assignedUserId: string | null;
+    }>
+  > {
+    const allowedRoleCodes = new Set(['MANAGEMENT', 'DOCUMENT_CONTROL']);
+
+    if (options.requireAssignedUser) {
+      const missingAssignedUser = steps.find((step) => !step.assignedUserId);
+      if (missingAssignedUser) {
+        throw new BadRequestException(
+          `Step "${missingAssignedUser.name}" wajib menentukan user approver.`,
+        );
+      }
+    }
+
+    const assignedUserIds = [
+      ...new Set(
+        steps
+          .map((step) => step.assignedUserId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const usersById = new Map<
+      string,
+      {
+        id: string;
+        isActive: boolean;
+        userRoles: Array<{
+          role: {
+            id: string;
+            code: string;
+            rolePermissions: Array<{
+              permission: {
+                code: string;
+              };
+            }>;
+          };
+        }>;
+      }
+    >();
+
+    if (assignedUserIds.length > 0) {
+      const users = await tx.user.findMany({
+        where: { id: { in: assignedUserIds } },
+        select: {
+          id: true,
+          isActive: true,
+          userRoles: {
+            select: {
+              role: {
+                select: {
+                  id: true,
+                  code: true,
+                  rolePermissions: {
+                    select: {
+                      permission: {
+                        select: { code: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      for (const user of users) {
+        usersById.set(user.id, user);
+      }
+    }
+
+    const legacyRoleIds = [
+      ...new Set(
+        steps
+          .filter((step) => !step.assignedUserId && step.approverRoleId)
+          .map((step) => step.approverRoleId as string),
+      ),
+    ];
+
+    const validLegacyRoleIds = new Set<string>();
+    if (legacyRoleIds.length > 0) {
+      const roles = await tx.role.findMany({
+        where: { id: { in: legacyRoleIds } },
+        select: { id: true },
+      });
+      for (const role of roles) {
+        validLegacyRoleIds.add(role.id);
+      }
+    }
+
+    return steps.map((step) => {
+      if (step.assignedUserId) {
+        const user = usersById.get(step.assignedUserId);
+
+        if (!user) {
+          throw new BadRequestException(
+            `User approver pada step "${step.name}" tidak ditemukan.`,
+          );
+        }
+
+        if (!user.isActive) {
+          throw new BadRequestException(
+            `User approver pada step "${step.name}" tidak aktif.`,
+          );
+        }
+
+        const allowedRoles = user.userRoles
+          .map(({ role }) => role)
+          .filter((role) => allowedRoleCodes.has(role.code))
+          .sort((a, b) => a.code.localeCompare(b.code));
+
+        if (allowedRoles.length === 0) {
+          throw new BadRequestException(
+            `User approver pada step "${step.name}" harus memiliki role MANAGEMENT atau DOCUMENT_CONTROL.`,
+          );
+        }
+
+        const eligibleRoles = allowedRoles.filter((role) =>
+          role.rolePermissions.some(
+            ({ permission }) => permission.code === 'approval.execute',
+          ),
+        );
+
+        if (eligibleRoles.length === 0) {
+          throw new BadRequestException(
+            `User approver pada step "${step.name}" tidak memiliki permission approval.execute.`,
+          );
+        }
+
+        let resolvedRoleId: string;
+        if (step.approverRoleId) {
+          const matchedRole = eligibleRoles.find(
+            (role) => role.id === step.approverRoleId,
+          );
+          if (!matchedRole) {
+            throw new BadRequestException(
+              `Role approver pada step "${step.name}" tidak sesuai dengan role eligible milik user yang dipilih.`,
+            );
+          }
+          resolvedRoleId = matchedRole.id;
+        } else {
+          resolvedRoleId = eligibleRoles[0].id;
+        }
+
+        return {
+          approverRoleId: resolvedRoleId,
+          assignedUserId: user.id,
+        };
+      }
+
+      if (!step.approverRoleId) {
+        throw new BadRequestException(
+          `Step "${step.name}" wajib menentukan user approver atau role approver.`,
+        );
+      }
+
+      if (!validLegacyRoleIds.has(step.approverRoleId)) {
+        throw new BadRequestException(
+          'Terdapat Role approver yang tidak ditemukan.',
+        );
+      }
+
+      return {
+        approverRoleId: step.approverRoleId,
+        assignedUserId: null,
+      };
+    });
   }
 
   // ==========================================
@@ -300,25 +487,12 @@ export class ApprovalsService {
         );
       }
 
-      // Validasi Role Approver
-      const approverRoleIds = [
-        ...new Set(dto.steps.map((step) => step.approverRoleId)),
-      ];
-
-      const roles = await tx.role.findMany({
-        where: {
-          id: { in: approverRoleIds },
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      if (roles.length !== approverRoleIds.length) {
-        throw new BadRequestException(
-          'Terdapat Role approver yang tidak ditemukan.',
-        );
-      }
+      // Validasi User Approver & derive Approver Role
+      const resolvedStepApprovers = await this.resolveWorkflowStepApprovers(
+        tx,
+        dto.steps,
+        { requireAssignedUser: true },
+      );
 
       // Validasi Specific Department
       const specificDepartmentIds = [
@@ -372,11 +546,12 @@ export class ApprovalsService {
           },
 
           steps: {
-            create: dto.steps.map((step) => ({
+            create: dto.steps.map((step, index) => ({
               stepOrder: step.stepOrder,
               name: step.name.trim(),
               actionType: step.actionType,
-              approverRoleId: step.approverRoleId,
+              approverRoleId: resolvedStepApprovers[index].approverRoleId,
+              assignedUserId: resolvedStepApprovers[index].assignedUserId,
               departmentScope: step.departmentScope ?? 'DOCUMENT_DEPARTMENT',
               specificDepartmentId: step.specificDepartmentId ?? null,
             })),
@@ -409,6 +584,20 @@ export class ApprovalsService {
                   id: true,
                   code: true,
                   name: true,
+                },
+              },
+              assignedUser: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  department: {
+                    select: {
+                      id: true,
+                      code: true,
+                      name: true,
+                    },
+                  },
                 },
               },
 
@@ -446,6 +635,7 @@ export class ApprovalsService {
           stepOrder: step.stepOrder,
           name: step.name,
           approverRoleId: step.approverRoleId,
+          assignedUserId: step.assignedUserId,
           departmentScope: step.departmentScope,
         })),
       },
@@ -492,6 +682,20 @@ export class ApprovalsService {
                 name: true,
               },
             },
+            assignedUser: {
+              select: {
+                id: true,
+                fullName: true,
+                email: true,
+                department: {
+                  select: {
+                    id: true,
+                    code: true,
+                    name: true,
+                  },
+                },
+              },
+            },
             specificDepartment: {
               select: {
                 id: true,
@@ -533,7 +737,17 @@ export class ApprovalsService {
           stepOrder: step.stepOrder,
           name: step.name,
           actionType: step.actionType,
+          approverRoleId: step.approverRoleId,
           approverRole: step.approverRole,
+          assignedUserId: step.assignedUserId,
+          assignedUser: step.assignedUser
+            ? {
+                id: step.assignedUser.id,
+                name: step.assignedUser.fullName,
+                email: step.assignedUser.email,
+                department: step.assignedUser.department,
+              }
+            : null,
           departmentScope: step.departmentScope,
           specificDepartment: step.specificDepartment,
         })),
@@ -582,6 +796,20 @@ export class ApprovalsService {
                 name: true,
               },
             },
+            assignedUser: {
+              select: {
+                id: true,
+                fullName: true,
+                email: true,
+                department: {
+                  select: {
+                    id: true,
+                    code: true,
+                    name: true,
+                  },
+                },
+              },
+            },
             specificDepartment: {
               select: {
                 id: true,
@@ -627,7 +855,17 @@ export class ApprovalsService {
           stepOrder: step.stepOrder,
           name: step.name,
           actionType: step.actionType,
+          approverRoleId: step.approverRoleId,
           approverRole: step.approverRole,
+          assignedUserId: step.assignedUserId,
+          assignedUser: step.assignedUser
+            ? {
+                id: step.assignedUser.id,
+                name: step.assignedUser.fullName,
+                email: step.assignedUser.email,
+                department: step.assignedUser.department,
+              }
+            : null,
           departmentScope: step.departmentScope,
           specificDepartment: step.specificDepartment,
         })),
@@ -798,6 +1036,11 @@ export class ApprovalsService {
       }
 
       // VALIDASI APPROVAL STEPS
+      let resolvedStepApprovers: Array<{
+        approverRoleId: string;
+        assignedUserId: string | null;
+      }> = [];
+
       if (dto.steps !== undefined) {
         const stepOrders = dto.steps.map((step) => step.stepOrder);
 
@@ -837,23 +1080,12 @@ export class ApprovalsService {
           }
         }
 
-        // VALIDASI APPROVER ROLE
-        const approverRoleIds = [
-          ...new Set(dto.steps.map((step) => step.approverRoleId)),
-        ];
-
-        const roles = await tx.role.findMany({
-          where: {
-            id: { in: approverRoleIds },
-          },
-          select: { id: true },
-        });
-
-        if (roles.length !== approverRoleIds.length) {
-          throw new BadRequestException(
-            'Terdapat Role approver yang tidak ditemukan.',
-          );
-        }
+        // VALIDASI USER APPROVER / ROLE APPROVER (mendukung workflow lama)
+        resolvedStepApprovers = await this.resolveWorkflowStepApprovers(
+          tx,
+          dto.steps,
+          { requireAssignedUser: false },
+        );
 
         // VALIDASI SPECIFIC DEPARTMENT
         const specificDepartmentIds = [
@@ -923,11 +1155,12 @@ export class ApprovalsService {
             ? {
                 steps: {
                   deleteMany: {},
-                  create: dto.steps.map((step) => ({
+                  create: dto.steps.map((step, index) => ({
                     stepOrder: step.stepOrder,
                     name: step.name.trim(),
                     actionType: step.actionType,
-                    approverRoleId: step.approverRoleId,
+                    approverRoleId: resolvedStepApprovers[index].approverRoleId,
+                    assignedUserId: resolvedStepApprovers[index].assignedUserId,
                     departmentScope:
                       step.departmentScope ?? 'DOCUMENT_DEPARTMENT',
                     specificDepartmentId: step.specificDepartmentId ?? null,
@@ -957,6 +1190,20 @@ export class ApprovalsService {
                   id: true,
                   code: true,
                   name: true,
+                },
+              },
+              assignedUser: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  department: {
+                    select: {
+                      id: true,
+                      code: true,
+                      name: true,
+                    },
+                  },
                 },
               },
               specificDepartment: {
@@ -992,6 +1239,7 @@ export class ApprovalsService {
           stepOrder: step.stepOrder,
           name: step.name,
           approverRoleId: step.approverRoleId,
+          assignedUserId: step.assignedUserId,
           departmentScope: step.departmentScope,
         })),
       },
@@ -1766,9 +2014,15 @@ export class ApprovalsService {
         steps: {
           some: {
             status: 'PENDING',
-            approverRoleId: {
-              in: roleIds,
-            },
+            OR: [
+              { assignedUserId: userId },
+              {
+                assignedUserId: null,
+                approverRoleId: {
+                  in: roleIds,
+                },
+              },
+            ],
           },
         },
       },
@@ -1879,43 +2133,18 @@ export class ApprovalsService {
         return false;
       }
 
-      if (
-        request.revisionType === null &&
-        currentStep.assignedUserId &&
-        currentStep.assignedUserId !== userId
-      ) {
-        return false;
+      if (currentStep.assignedUserId) {
+        return currentStep.assignedUserId === userId;
       }
 
-      const isAnyDocumentControlRevision =
-        request.revisionType !== null &&
-        currentStep.approverRole?.code === 'DOCUMENT_CONTROL';
-
-      if (
-        !isAnyDocumentControlRevision &&
-        currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
-      ) {
-        if (
-          !user.departmentId ||
-          user.departmentId !== request.document.departmentId
-        ) {
-          return false;
-        }
-      }
-
-      if (
-        !isAnyDocumentControlRevision &&
-        currentStep.departmentScope === 'SPECIFIC_DEPARTMENT'
-      ) {
-        if (
-          !currentStep.specificDepartmentId ||
-          user.departmentId !== currentStep.specificDepartmentId
-        ) {
-          return false;
-        }
-      }
-
-      return true;
+      return this.canAccessStepByDepartmentScope({
+        userDepartmentId: user.departmentId,
+        documentDepartmentId: request.document.departmentId,
+        departmentScope: currentStep.departmentScope,
+        specificDepartmentId: currentStep.specificDepartmentId,
+        approverRoleCode: currentStep.approverRole?.code,
+        isRevision: request.revisionType !== null,
+      });
     });
 
     const isDocumentControl = user.userRoles.some(
@@ -3236,7 +3465,7 @@ export class ApprovalsService {
           actionType: step.actionType,
 
           approverRoleId: step.approverRoleId,
-          assignedUserId: null,
+          assignedUserId: step.assignedUserId ?? null,
 
           departmentScope: step.departmentScope,
           specificDepartmentId: step.specificDepartmentId,
@@ -3275,7 +3504,7 @@ export class ApprovalsService {
     const firstStep = workflow.steps[0];
 
     const recipientIds = await this.getApprovalStepRecipientIds({
-      assignedUserId: null,
+      assignedUserId: firstStep.assignedUserId ?? null,
       approverRoleId: firstStep.approverRoleId,
       departmentScope: firstStep.departmentScope,
       specificDepartmentId: firstStep.specificDepartmentId,
@@ -3381,6 +3610,14 @@ export class ApprovalsService {
             orderBy: {
               stepOrder: 'asc',
             },
+            include: {
+              approverRole: {
+                select: {
+                  id: true,
+                  code: true,
+                },
+              },
+            },
           },
           workingCopy: {
             include: {
@@ -3457,7 +3694,6 @@ export class ApprovalsService {
       // ==========================================
 
       if (
-        !isRevisionRequest &&
         currentStep.assignedUserId &&
         currentStep.assignedUserId !== userId
       ) {
@@ -3467,35 +3703,25 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE DEPARTMENT SCOPE
+      // VALIDATE DEPARTMENT SCOPE (hanya untuk step role-based)
       // ==========================================
 
       if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+        !currentStep.assignedUserId &&
+        !this.canAccessStepByDepartmentScope({
+          userDepartmentId: user.departmentId,
+          documentDepartmentId: approvalRequest.document.departmentId,
+          departmentScope: currentStep.departmentScope,
+          specificDepartmentId: currentStep.specificDepartmentId,
+          approverRoleCode: currentStep.approverRole?.code,
+          isRevision: isRevisionRequest,
+        })
       ) {
-        if (
-          !user.departmentId ||
-          user.departmentId !== approvalRequest.document.departmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda bukan bagian dari departemen pemilik dokumen.',
-          );
-        }
-      }
-
-      if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'SPECIFIC_DEPARTMENT'
-      ) {
-        if (
-          !currentStep.specificDepartmentId ||
-          user.departmentId !== currentStep.specificDepartmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda tidak berasal dari departemen yang ditentukan.',
-          );
-        }
+        throw new ForbiddenException(
+          currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+            ? 'Anda bukan bagian dari departemen pemilik dokumen.'
+            : 'Anda tidak berasal dari departemen yang ditentukan.',
+        );
       }
 
       // ANY_DEPARTMENT tidak membatasi departmentId.
@@ -3807,6 +4033,14 @@ export class ApprovalsService {
             orderBy: {
               stepOrder: 'asc',
             },
+            include: {
+              approverRole: {
+                select: {
+                  id: true,
+                  code: true,
+                },
+              },
+            },
           },
         },
       });
@@ -3844,14 +4078,11 @@ export class ApprovalsService {
       // ==========================================
 
       const isRevisionRequest = approvalRequest.revisionType !== null;
-      const hasDocumentControlRole = user.userRoles.some(
-        ({ role }) => role.code === 'DOCUMENT_CONTROL',
-      );
       const hasRequiredRole = user.userRoles.some(
         ({ role }) => role.id === currentStep.approverRoleId,
       );
 
-      if ((isRevisionRequest && !hasDocumentControlRole) || !hasRequiredRole) {
+      if (!hasRequiredRole) {
         throw new ForbiddenException(
           'Role Anda tidak berwenang menolak tahapan ini.',
         );
@@ -3862,7 +4093,6 @@ export class ApprovalsService {
       // ==========================================
 
       if (
-        !isRevisionRequest &&
         currentStep.assignedUserId &&
         currentStep.assignedUserId !== userId
       ) {
@@ -3872,35 +4102,25 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE DEPARTMENT SCOPE
+      // VALIDATE DEPARTMENT SCOPE (hanya untuk step role-based)
       // ==========================================
 
       if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+        !currentStep.assignedUserId &&
+        !this.canAccessStepByDepartmentScope({
+          userDepartmentId: user.departmentId,
+          documentDepartmentId: approvalRequest.document.departmentId,
+          departmentScope: currentStep.departmentScope,
+          specificDepartmentId: currentStep.specificDepartmentId,
+          approverRoleCode: currentStep.approverRole?.code,
+          isRevision: isRevisionRequest,
+        })
       ) {
-        if (
-          !user.departmentId ||
-          user.departmentId !== approvalRequest.document.departmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda bukan bagian dari departemen pemilik dokumen.',
-          );
-        }
-      }
-
-      if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'SPECIFIC_DEPARTMENT'
-      ) {
-        if (
-          !currentStep.specificDepartmentId ||
-          user.departmentId !== currentStep.specificDepartmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda tidak berasal dari departemen yang ditentukan.',
-          );
-        }
+        throw new ForbiddenException(
+          currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+            ? 'Anda bukan bagian dari departemen pemilik dokumen.'
+            : 'Anda tidak berasal dari departemen yang ditentukan.',
+        );
       }
 
       // ==========================================
@@ -4106,6 +4326,14 @@ export class ApprovalsService {
             orderBy: {
               stepOrder: 'asc',
             },
+            include: {
+              approverRole: {
+                select: {
+                  id: true,
+                  code: true,
+                },
+              },
+            },
           },
         },
       });
@@ -4153,14 +4381,11 @@ export class ApprovalsService {
       // ==========================================
 
       const isRevisionRequest = approvalRequest.revisionType !== null;
-      const hasDocumentControlRole = user.userRoles.some(
-        ({ role }) => role.code === 'DOCUMENT_CONTROL',
-      );
       const hasRequiredRole = user.userRoles.some(
         ({ role }) => role.id === currentStep.approverRoleId,
       );
 
-      if ((isRevisionRequest && !hasDocumentControlRole) || !hasRequiredRole) {
+      if (!hasRequiredRole) {
         throw new ForbiddenException(
           'Role Anda tidak berwenang mengembalikan dokumen ini.',
         );
@@ -4171,7 +4396,6 @@ export class ApprovalsService {
       // ==========================================
 
       if (
-        !isRevisionRequest &&
         currentStep.assignedUserId &&
         currentStep.assignedUserId !== userId
       ) {
@@ -4181,35 +4405,25 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // VALIDATE DEPARTMENT SCOPE
+      // VALIDATE DEPARTMENT SCOPE (hanya untuk step role-based)
       // ==========================================
 
       if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+        !currentStep.assignedUserId &&
+        !this.canAccessStepByDepartmentScope({
+          userDepartmentId: user.departmentId,
+          documentDepartmentId: approvalRequest.document.departmentId,
+          departmentScope: currentStep.departmentScope,
+          specificDepartmentId: currentStep.specificDepartmentId,
+          approverRoleCode: currentStep.approverRole?.code,
+          isRevision: isRevisionRequest,
+        })
       ) {
-        if (
-          !user.departmentId ||
-          user.departmentId !== approvalRequest.document.departmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda bukan bagian dari departemen pemilik dokumen.',
-          );
-        }
-      }
-
-      if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'SPECIFIC_DEPARTMENT'
-      ) {
-        if (
-          !currentStep.specificDepartmentId ||
-          user.departmentId !== currentStep.specificDepartmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda tidak berasal dari departemen yang ditentukan.',
-          );
-        }
+        throw new ForbiddenException(
+          currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+            ? 'Anda bukan bagian dari departemen pemilik dokumen.'
+            : 'Anda tidak berasal dari departemen yang ditentukan.',
+        );
       }
 
       // ==========================================
@@ -4425,6 +4639,14 @@ export class ApprovalsService {
             orderBy: {
               stepOrder: 'asc',
             },
+            include: {
+              approverRole: {
+                select: {
+                  id: true,
+                  code: true,
+                },
+              },
+            },
           },
         },
       });
@@ -4489,15 +4711,11 @@ export class ApprovalsService {
 
       const isRevisionRequest = approvalRequest.revisionType !== null;
 
-      const hasDocumentControlRole = user.userRoles.some(
-        ({ role }) => role.code === 'DOCUMENT_CONTROL',
-      );
-
       const hasRequiredRole = user.userRoles.some(
         ({ role }) => role.id === currentStep.approverRoleId,
       );
 
-      if ((isRevisionRequest && !hasDocumentControlRole) || !hasRequiredRole) {
+      if (!hasRequiredRole) {
         throw new ForbiddenException(
           'Role Anda tidak berwenang melakukan rollback pada tahapan ini.',
         );
@@ -4508,7 +4726,6 @@ export class ApprovalsService {
       // ==========================================
 
       if (
-        !isRevisionRequest &&
         currentStep.assignedUserId &&
         currentStep.assignedUserId !== userId
       ) {
@@ -4518,35 +4735,25 @@ export class ApprovalsService {
       }
 
       // ==========================================
-      // 7. VALIDATE DEPARTMENT SCOPE
+      // 7. VALIDATE DEPARTMENT SCOPE (hanya untuk step role-based)
       // ==========================================
 
       if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+        !currentStep.assignedUserId &&
+        !this.canAccessStepByDepartmentScope({
+          userDepartmentId: user.departmentId,
+          documentDepartmentId: approvalRequest.document.departmentId,
+          departmentScope: currentStep.departmentScope,
+          specificDepartmentId: currentStep.specificDepartmentId,
+          approverRoleCode: currentStep.approverRole?.code,
+          isRevision: isRevisionRequest,
+        })
       ) {
-        if (
-          !user.departmentId ||
-          user.departmentId !== approvalRequest.document.departmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda bukan bagian dari departemen pemilik dokumen.',
-          );
-        }
-      }
-
-      if (
-        !isRevisionRequest &&
-        currentStep.departmentScope === 'SPECIFIC_DEPARTMENT'
-      ) {
-        if (
-          !currentStep.specificDepartmentId ||
-          user.departmentId !== currentStep.specificDepartmentId
-        ) {
-          throw new ForbiddenException(
-            'Anda tidak berasal dari departemen yang ditentukan.',
-          );
-        }
+        throw new ForbiddenException(
+          currentStep.departmentScope === 'DOCUMENT_DEPARTMENT'
+            ? 'Anda bukan bagian dari departemen pemilik dokumen.'
+            : 'Anda tidak berasal dari departemen yang ditentukan.',
+        );
       }
 
       // ==========================================

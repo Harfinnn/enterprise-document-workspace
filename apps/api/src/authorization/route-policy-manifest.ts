@@ -101,6 +101,18 @@ export const ROUTE_POLICY_MANIFEST: readonly RoutePolicyManifestEntry[] = [
   },
   {
     controller: 'AccessControlController',
+    handler: 'findWorkflowApproverOptions',
+    method: 'GET',
+    path: '/api/access-control/workflow-approver-options',
+    classification: 'JWT_ROLE_AND_PERMISSION',
+    requiredRoles: ['SUPERADMIN', 'DOCUMENT_CONTROL'],
+    requiredPermissions: ['approval.workflow.manage'],
+    guards: ['JwtAuthGuard', 'RolesGuard', 'PermissionsGuard'],
+    rationale:
+      'Workflow approver lookup returns only active MANAGEMENT and DOCUMENT_CONTROL users with approval.execute permission.',
+  },
+  {
+    controller: 'AccessControlController',
     handler: 'getOrganizationalInsights',
     method: 'GET',
     path: '/api/access-control/organizational-insights',

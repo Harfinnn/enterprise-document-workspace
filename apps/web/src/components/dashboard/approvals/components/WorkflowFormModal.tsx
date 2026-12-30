@@ -12,17 +12,19 @@ import { CustomSelect } from "../../../ui/CustomSelect";
 
 import type {
   ApprovalWorkflow,
+  WorkflowApprover,
   WorkflowClassification,
   WorkflowDepartment,
   WorkflowDepartmentScope,
   WorkflowDocumentType,
   WorkflowPayload,
-  WorkflowRole,
 } from "../master-workflow.types";
 
 interface Props {
   workflow?: ApprovalWorkflow | null;
-  roles: WorkflowRole[];
+  approvers: WorkflowApprover[];
+  approversLoading?: boolean;
+  approversError?: string;
   departments: WorkflowDepartment[];
   documentTypes: WorkflowDocumentType[];
   saving: boolean;
@@ -32,17 +34,29 @@ interface Props {
 
 interface FormStep {
   name: string;
+  assignedUserId: string;
   approverRoleId: string;
+  legacyRoleLabel: string;
   departmentScope: WorkflowDepartmentScope;
   specificDepartmentId: string;
 }
 
 const newStep = (): FormStep => ({
   name: "",
+  assignedUserId: "",
   approverRoleId: "",
+  legacyRoleLabel: "",
   departmentScope: "DOCUMENT_DEPARTMENT",
   specificDepartmentId: "",
 });
+
+function formatApproverOptionLabel(approver: WorkflowApprover): string {
+  const roleLabel = approver.roles?.map((role) => role.name).join(", ");
+  const departmentLabel = approver.department?.name;
+  return [approver.name, roleLabel, departmentLabel]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 const CLASSIFICATION_OPTIONS: {
   value: WorkflowClassification;
@@ -78,7 +92,9 @@ const CLASSIFICATION_OPTIONS: {
 
 export default function WorkflowFormModal({
   workflow,
-  roles,
+  approvers,
+  approversLoading = false,
+  approversError = "",
   departments,
   documentTypes,
   saving,
@@ -104,7 +120,11 @@ export default function WorkflowFormModal({
   const [steps, setSteps] = useState<FormStep[]>(
     workflow?.steps.map((step) => ({
       name: step.name,
-      approverRoleId: step.approverRole?.id || "",
+      assignedUserId: step.assignedUserId || step.assignedUser?.id || "",
+      approverRoleId: step.approverRoleId || step.approverRole?.id || "",
+      legacyRoleLabel: step.approverRole
+        ? `${step.approverRole.name} (${step.approverRole.code})`
+        : "",
       departmentScope: step.departmentScope,
       specificDepartmentId: step.specificDepartment?.id || "",
     })) || [newStep()],
@@ -207,8 +227,14 @@ export default function WorkflowFormModal({
       return;
     }
 
-    if (steps.some((step) => !step.name.trim() || !step.approverRoleId)) {
-      setError("Setiap approval step wajib memiliki nama dan approver role.");
+    if (
+      steps.some(
+        (step) =>
+          !step.name.trim() ||
+          (!step.assignedUserId && (!workflow || !step.approverRoleId)),
+      )
+    ) {
+      setError("Setiap approval step wajib memiliki nama dan user approver.");
       return;
     }
 
@@ -238,7 +264,9 @@ export default function WorkflowFormModal({
         stepOrder: index + 1,
         name: step.name.trim(),
         actionType: "APPROVAL",
-        approverRoleId: step.approverRoleId,
+        ...(step.assignedUserId
+          ? { assignedUserId: step.assignedUserId }
+          : { approverRoleId: step.approverRoleId }),
         departmentScope: step.departmentScope,
 
         ...(step.departmentScope === "SPECIFIC_DEPARTMENT"
@@ -617,26 +645,54 @@ export default function WorkflowFormModal({
                     </label>
 
                     <label className="text-xs font-semibold text-slate-600">
-                      Approver Role
+                      User Approver
                       <CustomSelect
-                        ariaLabel={`Approver Role Step ${index + 1}`}
-                        value={step.approverRoleId}
+                        ariaLabel={`User Approver Step ${index + 1}`}
+                        value={step.assignedUserId}
                         onChange={(value) =>
                           updateStep(index, {
-                            approverRoleId: value,
+                            assignedUserId: value,
                           })
                         }
-                        options={roles.map((role) => ({
-                          value: role.id,
-                          label: `${role.name} (${role.code})`,
+                        options={approvers.map((approver) => ({
+                          value: approver.id,
+                          label: formatApproverOptionLabel(approver),
                         }))}
-                        placeholder="Pilih role"
+                        placeholder={
+                          approversLoading
+                            ? "Memuat kandidat approver..."
+                            : "Pilih user approver"
+                        }
                         searchable
-                        searchPlaceholder="Cari role..."
-                        emptyText="Role tidak ditemukan"
-                        disabled={saving}
+                        searchPlaceholder="Cari nama, role, atau departemen..."
+                        emptyText={
+                          approversError
+                            ? "Gagal memuat kandidat approver"
+                            : "Tidak ada kandidat approver aktif"
+                        }
+                        disabled={saving || approversLoading}
                         className="mt-2"
                       />
+                      {approversError && (
+                        <span className="mt-1.5 block text-[11px] font-normal text-rose-600">
+                          {approversError}
+                        </span>
+                      )}
+                      {!approversLoading &&
+                        !approversError &&
+                        approvers.length === 0 && (
+                          <span className="mt-1.5 block text-[11px] font-normal text-amber-700">
+                            Belum ada user aktif dengan role MANAGEMENT atau
+                            DOCUMENT_CONTROL yang memiliki permission approval.
+                          </span>
+                        )}
+                      {!step.assignedUserId && step.approverRoleId && (
+                        <span className="mt-1.5 block rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-normal text-amber-800">
+                          Step ini masih menggunakan konfigurasi role-based
+                          lama ({step.legacyRoleLabel || "role lama"}). Pilih
+                          user approver untuk beralih ke penugasan user.
+                        </span>
+                      )}
                     </label>
 
                     <label className="text-xs font-semibold text-slate-600">
@@ -726,7 +782,8 @@ export default function WorkflowFormModal({
             type="submit"
             disabled={
               saving ||
-              !roles.length ||
+              approversLoading ||
+              (!workflow && !approvers.length) ||
               (!documentTypes.length && !appliesToAllDocumentTypes)
             }
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#167D8D] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#116b79] disabled:cursor-not-allowed disabled:opacity-50"

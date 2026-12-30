@@ -4778,20 +4778,24 @@ export class DocumentsService {
           AND d."deletedAt" IS NULL
           AND r."code" = 'MANAGEMENT'
           AND (
-            ar."revisionType" IS NOT NULL
-            OR s."assignedUserId" IS NULL
-            OR s."assignedUserId" = ${context.userId}::uuid
-          )
-          AND (
-            s."departmentScope" = 'ANY_DEPARTMENT'::"WorkflowDepartmentScope"
-            OR (
-              s."departmentScope" = 'DOCUMENT_DEPARTMENT'::"WorkflowDepartmentScope"
-              AND ${context.departmentId}::uuid IS NOT NULL
-              AND d."departmentId" = ${context.departmentId}::uuid
+            (
+              s."assignedUserId" IS NOT NULL
+              AND s."assignedUserId" = ${context.userId}::uuid
             )
             OR (
-              s."departmentScope" = 'SPECIFIC_DEPARTMENT'::"WorkflowDepartmentScope"
-              AND s."specificDepartmentId" = ${context.departmentId}::uuid
+              s."assignedUserId" IS NULL
+              AND (
+                s."departmentScope" = 'ANY_DEPARTMENT'::"WorkflowDepartmentScope"
+                OR (
+                  s."departmentScope" = 'DOCUMENT_DEPARTMENT'::"WorkflowDepartmentScope"
+                  AND ${context.departmentId}::uuid IS NOT NULL
+                  AND d."departmentId" = ${context.departmentId}::uuid
+                )
+                OR (
+                  s."departmentScope" = 'SPECIFIC_DEPARTMENT'::"WorkflowDepartmentScope"
+                  AND s."specificDepartmentId" = ${context.departmentId}::uuid
+                )
+              )
             )
           )
       `,

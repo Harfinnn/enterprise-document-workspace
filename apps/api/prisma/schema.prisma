@@ -264,6 +264,7 @@ model User {
   documentSharesSent     DocumentShare[] @relation("DocumentShareSender")
 
   submittedRequests     ApprovalRequest[]      @relation("ApprovalSubmitter")
+  assignedWorkflowSteps ApprovalStep[]         @relation("WorkflowStepAssignedApprover")
   assignedApprovalSteps ApprovalStepInstance[] @relation("AssignedApprover")
   actedApprovalSteps    ApprovalStepInstance[] @relation("StepActor")
   approvalActionLogs    ApprovalActionLog[]
@@ -718,18 +719,21 @@ model ApprovalStep {
   name       String
   actionType ApprovalActionType
 
-  approverRoleId String @db.Uuid
+  approverRoleId String  @db.Uuid
+  assignedUserId String? @db.Uuid
 
   departmentScope      WorkflowDepartmentScope @default(DOCUMENT_DEPARTMENT)
   specificDepartmentId String?                 @db.Uuid
 
   workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
 
-  approverRole Role @relation("StepApproverRole", fields: [approverRoleId], references: [id])
+  approverRole Role  @relation("StepApproverRole", fields: [approverRoleId], references: [id])
+  assignedUser User? @relation("WorkflowStepAssignedApprover", fields: [assignedUserId], references: [id], onDelete: SetNull)
 
   specificDepartment Department? @relation("SpecificDepartment", fields: [specificDepartmentId], references: [id])
 
   @@unique([workflowId, stepOrder])
+  @@index([assignedUserId])
 }
 
 // ==========================================
