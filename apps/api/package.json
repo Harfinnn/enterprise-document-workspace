@@ -25,6 +25,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
   },
   "dependencies": {
+    "@casualoffice/opendoc": "file:../../opendoc/packages/opendoc",
     "@casualoffice/opendoc-viewer": "file:../../opendoc/packages/opendoc-viewer",
     "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.0.1",

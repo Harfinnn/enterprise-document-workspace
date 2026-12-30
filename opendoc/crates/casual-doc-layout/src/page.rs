@@ -542,9 +542,10 @@ pub struct PlacedWatermark {
 /// The two kinds of stamp.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum PlacedWatermarkContent {
-    /// Shaped words, positioned unrotated and centred on the page.
+    /// Shaped lines of words, positioned unrotated and centred on the page as
+    /// one block.
     Text {
-        /// The shaped runs, in visual order.
+        /// The shaped runs, in visual order, across every line.
         runs: Vec<GlyphRun>,
     },
     /// An image, scaled into `rect`.

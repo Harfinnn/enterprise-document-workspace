@@ -2392,6 +2392,7 @@ fn text_box_with_block_content_validates_and_round_trips_json() {
             },
             vertical_anchor: TextBoxVerticalAnchor::Bottom,
             horizontal_overflow: TextBoxHorizontalOverflow::Clip,
+            wrap: crate::v1::TextBoxWrap::None,
             vertical_overflow: TextBoxVerticalOverflow::Ellipsis,
             auto_fit: TextBoxAutoFit::Normal {
                 font_scale: 80_000,
@@ -6468,4 +6469,41 @@ fn text_box_rotation_and_direction_default_upright_and_round_trip() {
     assert_eq!(TextBoxVerticalText::Vertical.quarter_turns(), 1);
     assert_eq!(TextBoxVerticalText::Vertical270.quarter_turns(), 3);
     assert_eq!(TextBoxVerticalText::WordArtVertical.quarter_turns(), 0);
+}
+
+#[test]
+fn watermark_text_lines_split_on_every_break_spelling() {
+    let lines = |text: &str| -> Vec<String> {
+        WatermarkText {
+            text: text.to_owned(),
+            font: None,
+            size_half_points: None,
+            color: Rgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            },
+            bold: false,
+            italic: false,
+            shape_box: None,
+        }
+        .lines()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    };
+    assert_eq!(lines("DRAFT"), vec!["DRAFT".to_owned()]);
+    assert_eq!(
+        lines("CONTROLLED COPY\n{{DOWNLOADED_AT}}"),
+        vec!["CONTROLLED COPY".to_owned(), "{{DOWNLOADED_AT}}".to_owned()]
+    );
+    assert_eq!(
+        lines("one\r\ntwo\rthree\n"),
+        vec!["one".to_owned(), "two".to_owned(), "three".to_owned()]
+    );
+    assert_eq!(
+        lines("one\n\ntwo"),
+        vec!["one".to_owned(), String::new(), "two".to_owned()]
+    );
 }

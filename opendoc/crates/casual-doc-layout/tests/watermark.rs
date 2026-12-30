@@ -15,6 +15,7 @@ use casual_doc_layout::display::{LayerBlend, PaintItem};
 use casual_doc_layout::document_layout::paginate_document;
 use casual_doc_layout::page::PlacedWatermarkContent;
 use casual_doc_layout::shape::ParleyShaper;
+use casual_doc_layout::text::GlyphRun;
 use casual_doc_model::NodeId;
 use casual_doc_model::v1::WatermarkBox;
 use casual_doc_model::v1::{
@@ -515,4 +516,255 @@ fn an_auto_sized_stamp_without_a_box_stays_inside_the_page_with_its_height() {
             "{name}: a {advance}x{height}-twip stamp turned 45 degrees runs off a {w}x{h} page"
         );
     }
+}
+
+/// A stamp with authored text (possibly multi-line), level or diagonal.
+fn stamp_text(text: &str, layout: WatermarkLayout) -> Watermark {
+    Watermark {
+        content: WatermarkContent::Text(WatermarkText {
+            text: text.to_owned(),
+            font: None,
+            size_half_points: None,
+            color: Rgba {
+                r: 192,
+                g: 192,
+                b: 192,
+                a: 255,
+            },
+            bold: false,
+            italic: false,
+            shape_box: None,
+        }),
+        layout,
+        semi_transparent: true,
+    }
+}
+
+/// The placed text runs of the single page's watermark.
+fn text_runs(layout: &casual_doc_layout::page::PaginatedLayout) -> &[GlyphRun] {
+    let PlacedWatermarkContent::Text { runs } =
+        &layout.pages[0].watermark.as_ref().expect("a stamp").content
+    else {
+        panic!("a text watermark resolves to text");
+    };
+    runs
+}
+
+/// One shaped line's placed geometry: `(baseline_y, left, advance, ascent, descent)`.
+/// Runs sharing a baseline belong to one line, sorted top to bottom.
+fn line_metrics(runs: &[GlyphRun]) -> Vec<(i32, i32, i32, i32, i32)> {
+    let mut grouped: std::collections::BTreeMap<i32, Vec<&GlyphRun>> =
+        std::collections::BTreeMap::new();
+    for run in runs {
+        if run.glyphs.is_empty() {
+            continue;
+        }
+        grouped.entry(run.origin.y.raw()).or_default().push(run);
+    }
+    grouped
+        .into_iter()
+        .map(|(baseline, line_runs)| {
+            let left = line_runs
+                .iter()
+                .map(|run| run.origin.x.raw())
+                .min()
+                .unwrap_or(0);
+            let advance = line_runs
+                .iter()
+                .flat_map(|run| run.glyphs.iter())
+                .map(|glyph| glyph.advance.raw())
+                .sum();
+            let ascent = line_runs
+                .iter()
+                .map(|run| run.ascent.raw())
+                .max()
+                .unwrap_or(0);
+            let descent = line_runs
+                .iter()
+                .map(|run| run.descent.raw())
+                .max()
+                .unwrap_or(0);
+            (baseline, left, advance, ascent, descent)
+        })
+        .collect()
+}
+
+#[test]
+fn a_single_line_watermark_still_shapes_one_centred_line() {
+    let layout = paginate(&document(Some(stamp_text(
+        "DRAFT",
+        WatermarkLayout::Horizontal,
+    ))));
+    let lines = line_metrics(text_runs(&layout));
+    assert_eq!(lines.len(), 1, "a single-line stamp remains one line");
+    let (_, left, advance, _, _) = lines[0];
+    let page_centre_x = 12_240 / 2;
+    assert!(
+        (left + advance / 2 - page_centre_x).abs() <= 1,
+        "the single line stays centred on the page"
+    );
+}
+
+#[test]
+fn a_two_line_watermark_shapes_both_lines_as_one_centred_block() {
+    let layout = paginate(&document(Some(stamp_text(
+        "CONTROLLED COPY\n{{DOWNLOADED_AT}}",
+        WatermarkLayout::Horizontal,
+    ))));
+    let lines = line_metrics(text_runs(&layout));
+    assert_eq!(lines.len(), 2, "both authored lines are shaped");
+
+    let page_centre_x = 12_240 / 2;
+    let page_centre_y = 15_840 / 2;
+    for (index, &(_, left, advance, _, _)) in lines.iter().enumerate() {
+        let line_centre = left + advance / 2;
+        assert!(
+            (line_centre - page_centre_x).abs() <= 1,
+            "line {index} centre {line_centre} is not on the block centre {page_centre_x}"
+        );
+    }
+    // The block spans from the first line's top to the last line's bottom and is
+    // vertically centred on the page as one block.
+    let block_top = lines
+        .iter()
+        .map(|(baseline, _, _, ascent, _)| baseline - ascent)
+        .min()
+        .unwrap();
+    let block_bottom = lines
+        .iter()
+        .map(|(baseline, _, _, _, descent)| baseline + descent)
+        .max()
+        .unwrap();
+    assert!(
+        ((block_top + block_bottom) - page_centre_y * 2).abs() <= 3,
+        "block vertical centre {} is not the page centre {page_centre_y}",
+        (block_top + block_bottom) as f32 / 2.0
+    );
+}
+
+#[test]
+fn an_auto_sized_two_line_diagonal_stamp_fits_inside_the_page() {
+    for (name, w, h) in [("US Letter", 12_240, 15_840), ("A4", 11_906, 16_838)] {
+        let mut definitions = Definitions::default();
+        let mut boundary = section(
+            900,
+            Some(stamp_text(
+                "CONTROLLED COPY\n{{DOWNLOADED_AT}}",
+                WatermarkLayout::Diagonal,
+            )),
+        );
+        boundary.page_size = PageSize {
+            width_twips: w,
+            height_twips: h,
+        };
+        definitions.sections.push(boundary);
+        let doc = Document::new(
+            node(1000),
+            vec![paragraph(1, "page one", false)],
+            definitions,
+        )
+        .expect("valid document");
+        let layout = paginate(&doc);
+        let lines = line_metrics(text_runs(&layout));
+        assert_eq!(lines.len(), 2, "{name}: both lines are stamped");
+
+        let left = lines.iter().map(|&(_, left, _, _, _)| left).min().unwrap();
+        let right = lines
+            .iter()
+            .map(|&(_, left, advance, _, _)| left + advance)
+            .max()
+            .unwrap();
+        let top = lines
+            .iter()
+            .map(|&(baseline, _, _, ascent, _)| baseline - ascent)
+            .min()
+            .unwrap();
+        let bottom = lines
+            .iter()
+            .map(|&(baseline, _, _, _, descent)| baseline + descent)
+            .max()
+            .unwrap();
+        let (block_width, block_height) = (right - left, bottom - top);
+        assert!(
+            block_width > 0 && block_height > 0,
+            "{name}: non-empty block"
+        );
+        let cos45 = std::f32::consts::FRAC_1_SQRT_2;
+        let across = (block_width + block_height) as f32 * cos45;
+        assert!(
+            across <= w as f32 && across <= h as f32,
+            "{name}: a {block_width}x{block_height}-twip two-line block turned 45 \
+             degrees runs off a {w}x{h} page (span {across})"
+        );
+    }
+}
+
+#[test]
+fn a_two_line_diagonal_stamp_rotates_as_one_block_under_one_transform() {
+    let doc = document(Some(stamp_text(
+        "CONTROLLED COPY\n{{DOWNLOADED_AT}}",
+        WatermarkLayout::Diagonal,
+    )));
+    let layout = paginate(&doc);
+    let stamp = layout.pages[0].watermark.as_ref().expect("a stamp");
+    let transform = stamp.transform.expect("a diagonal stamp rotates");
+    assert_eq!(transform.rotation, 315 * 60_000);
+    let PlacedWatermarkContent::Text { runs } = &stamp.content else {
+        panic!("text");
+    };
+    assert_eq!(line_metrics(runs).len(), 2);
+
+    // The display list wraps EVERY line's glyphs in the watermark's one rotation
+    // layer, so the block turns as a single object rather than line by line.
+    let list = compose_page(&layout.pages[0]);
+    let pushes: Vec<usize> = list
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            matches!(
+                item,
+                PaintItem::PushLayer {
+                    transform: Some(_),
+                    ..
+                }
+            )
+            .then_some(index)
+        })
+        .collect();
+    assert_eq!(pushes.len(), 1, "one transform layer for the whole block");
+    let push = pushes[0];
+    let pop = list
+        .items
+        .iter()
+        .rposition(|item| matches!(item, PaintItem::PopLayer))
+        .expect("the layer closes");
+    let stamped_runs = list.items[push..pop]
+        .iter()
+        .filter(|item| matches!(item, PaintItem::Glyphs { .. }))
+        .count();
+    assert_eq!(
+        stamped_runs,
+        runs.len(),
+        "every line's runs paint inside the one rotation layer"
+    );
+}
+
+#[test]
+fn an_explicitly_sized_two_line_stamp_keeps_its_authored_size() {
+    let mut watermark = stamp_text(
+        "CONTROLLED COPY\n{{DOWNLOADED_AT}}",
+        WatermarkLayout::Horizontal,
+    );
+    let WatermarkContent::Text(text) = &mut watermark.content else {
+        panic!("text");
+    };
+    text.size_half_points = Some(24); // 12pt
+    let layout = paginate(&document(Some(watermark)));
+    let runs = text_runs(&layout);
+    assert_eq!(line_metrics(runs).len(), 2);
+    assert!(
+        runs.iter().all(|run| run.size.raw() == 240),
+        "an explicit 12pt stamp is never rescaled"
+    );
 }

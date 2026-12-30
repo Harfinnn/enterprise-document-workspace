@@ -2,6 +2,12 @@ export type WatermarkHorizontalPosition = "left" | "center" | "right";
 export type WatermarkVerticalPosition = "top" | "middle" | "bottom";
 export type WatermarkPageMode = "all" | "last";
 
+export type WatermarkFontWeight =
+  | "regular"
+  | "medium"
+  | "semibold"
+  | "bold";
+
 export interface WatermarkConfig {
   content: {
     text: string;
@@ -16,6 +22,7 @@ export interface WatermarkConfig {
   style: {
     fontFamily: string;
     fontSize: number;
+    fontWeight: WatermarkFontWeight;
     color: string;
     opacity: number;
     rotation: number;
@@ -100,6 +107,7 @@ export const DEFAULT_WATERMARK_CONFIG: WatermarkConfig = {
   style: {
     fontFamily: "Arial",
     fontSize: 36,
+    fontWeight: "regular",
     color: "#64748B",
     opacity: 0.3,
     rotation: -45,

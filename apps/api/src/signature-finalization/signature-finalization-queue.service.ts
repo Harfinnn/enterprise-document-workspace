@@ -33,6 +33,28 @@ export class SignatureFinalizationQueue {
     >,
   ) {}
 
+  async getQueueHealth() {
+    const counts = await this.queue.getJobCounts(
+      'waiting',
+      'active',
+      'completed',
+      'failed',
+      'delayed',
+      'waiting-children',
+      'prioritized',
+    );
+
+    return {
+      waiting: counts.waiting ?? 0,
+      active: counts.active ?? 0,
+      completed: counts.completed ?? 0,
+      failed: counts.failed ?? 0,
+      delayed: counts.delayed ?? 0,
+      waitingChildren: counts['waiting-children'] ?? 0,
+      prioritized: counts.prioritized ?? 0,
+    };
+  }
+
   async enqueue(
     artifactId: string,
     outboxEventId: string,

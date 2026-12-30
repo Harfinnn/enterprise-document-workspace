@@ -2889,15 +2889,126 @@ impl WasmDocument {
         let object = node_id(node)?;
         let mut anchor = object_anchor_any_surface(&self.document, object)
             .ok_or_else(|| to_js(objects::NOT_FLOATING_MOVE.into()))?;
+        let left_i64 = (left_emu.round() as i64).clamp(-MAX_EMU, MAX_EMU);
+        let top_i64 = (top_emu.round() as i64).clamp(-MAX_EMU, MAX_EMU);
+
+        if let Some((owner_para, drawing)) = find_anchored_drawing_owner(&self.document, object)
+            && let Some(obj_box) = self.object_box_for_subject(object)
+        {
+            let owner_in_table = find_exit_body_paragraph(&self.document, owner_para);
+            let top_left = Point::new(
+                Twip((left_emu / EMU_PER_TWIP).round() as i32),
+                Twip((top_emu / EMU_PER_TWIP).round() as i32),
+            );
+            let center = Point::new(
+                Twip(
+                    top_left
+                        .x
+                        .raw()
+                        .saturating_add(obj_box.rect.size.width.raw() / 2),
+                ),
+                Twip(
+                    top_left
+                        .y
+                        .raw()
+                        .saturating_add(obj_box.rect.size.height.raw() / 2),
+                ),
+            );
+            let page_index = obj_box.page.saturating_sub(1) as usize;
+            let hit_target = casual_doc_layout::anchor::table_cell_at_point(
+                self.painted_layout(),
+                page_index,
+                center,
+            )
+            .or_else(|| {
+                let fallback = casual_doc_layout::anchor::table_cell_at_point(
+                    self.painted_layout(),
+                    page_index,
+                    top_left,
+                )?;
+                // When dragging out of a table cell, a center outside the table
+                // should exit the cell even if the top-left corner still overlaps
+                // the original cell.
+                if owner_in_table.is_some() && fallback.paragraph == owner_para {
+                    None
+                } else {
+                    Some(fallback)
+                }
+            });
+            if let Some(target) = hit_target {
+                let cell_left_emu =
+                    i64::from(target.cell_content_origin.x.raw()) * EMU_PER_TWIP_I64;
+                let para_top_emu =
+                    i64::from(target.paragraph_origin.y.raw()) * EMU_PER_TWIP_I64;
+                anchor.horizontal = AnchorHorizontal {
+                    relative_from: HorizontalAnchor::Column,
+                    position: HorizontalPosition::Offset(
+                        (left_i64 - cell_left_emu).clamp(-MAX_EMU, MAX_EMU),
+                    ),
+                };
+                anchor.vertical = AnchorVertical {
+                    relative_from: VerticalAnchor::Paragraph,
+                    position: VerticalPosition::Offset(
+                        (top_i64 - para_top_emu).clamp(-MAX_EMU, MAX_EMU),
+                    ),
+                };
+                if owner_para != target.paragraph {
+                    let mut moved = drawing;
+                    moved.anchor = anchor;
+                    return self
+                        .apply_action_caret_as(
+                            vec![
+                                Operation::RemoveInlineObject { object },
+                                Operation::InsertInlineObject {
+                                    at: Pos::new(target.paragraph, 0),
+                                    node: Box::new(InlineNode::AnchoredDrawing(Box::new(moved))),
+                                },
+                            ],
+                            Pos::new(target.paragraph, 0),
+                            HistoryKind::ObjectMove,
+                        )
+                        .map_err(to_js);
+                }
+                return self.commit_anchor(object, anchor);
+            }
+
+            // Dropped outside any table cell while currently inside one:
+            // re-parent back to a body paragraph so exported DOCX keeps
+            // page-relative coordinates instead of resetting inside <w:tc>.
+            if let Some(Some(body_para)) = owner_in_table {
+                anchor.horizontal = AnchorHorizontal {
+                    relative_from: HorizontalAnchor::Page,
+                    position: HorizontalPosition::Offset(left_i64),
+                };
+                anchor.vertical = AnchorVertical {
+                    relative_from: VerticalAnchor::Page,
+                    position: VerticalPosition::Offset(top_i64),
+                };
+                let mut moved = drawing;
+                moved.anchor = anchor;
+                return self
+                    .apply_action_caret_as(
+                        vec![
+                            Operation::RemoveInlineObject { object },
+                            Operation::InsertInlineObject {
+                                at: Pos::new(body_para, 0),
+                                node: Box::new(InlineNode::AnchoredDrawing(Box::new(moved))),
+                            },
+                        ],
+                        Pos::new(body_para, 0),
+                        HistoryKind::ObjectMove,
+                    )
+                    .map_err(to_js);
+            }
+        }
+
         anchor.horizontal = AnchorHorizontal {
             relative_from: HorizontalAnchor::Page,
-            position: HorizontalPosition::Offset(
-                (left_emu.round() as i64).clamp(-MAX_EMU, MAX_EMU),
-            ),
+            position: HorizontalPosition::Offset(left_i64),
         };
         anchor.vertical = AnchorVertical {
             relative_from: VerticalAnchor::Page,
-            position: VerticalPosition::Offset((top_emu.round() as i64).clamp(-MAX_EMU, MAX_EMU)),
+            position: VerticalPosition::Offset(top_i64),
         };
         self.commit_anchor(object, anchor)
     }
@@ -22356,6 +22467,105 @@ fn object_anchor_any_surface(document: &Document, object: NodeId) -> Option<Draw
     found
 }
 
+/// Returns `Some(target_body_para)` when `paragraph` lives inside a body
+/// table (`w:tc`), where `target_body_para` is the nearest top-level body
+/// paragraph to re-parent into when dragging a floating object out of the table.
+/// Returns `None` when `paragraph` is not inside a table.
+fn find_exit_body_paragraph(document: &Document, paragraph: NodeId) -> Option<Option<NodeId>> {
+    let body = document.body();
+    let table_index = body.iter().position(|block| match block {
+        BlockNode::Table(table) => table.rows.iter().any(|row| {
+            row.cells
+                .iter()
+                .any(|cell| blocks_contain_paragraph(&cell.blocks, paragraph))
+        }),
+        _ => false,
+    })?;
+
+    let before = body[..table_index]
+        .iter()
+        .rev()
+        .find_map(|block| match block {
+            BlockNode::Paragraph(p) => Some(p.id),
+            _ => None,
+        });
+    let after = body[table_index + 1..]
+        .iter()
+        .find_map(|block| match block {
+            BlockNode::Paragraph(p) => Some(p.id),
+            _ => None,
+        });
+    Some(before.or(after))
+}
+
+fn blocks_contain_paragraph(blocks: &[BlockNode], target: NodeId) -> bool {
+    for block in blocks {
+        match block {
+            BlockNode::Paragraph(p) if p.id == target => return true,
+            BlockNode::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        if blocks_contain_paragraph(&cell.blocks, target) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            BlockNode::Sdt(sdt) => {
+                if blocks_contain_paragraph(&sdt.blocks, target) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Finds a body-level `InlineNode::AnchoredDrawing` by node id, returning its
+/// owning paragraph id and a clone of the drawing node.
+fn find_anchored_drawing_owner(
+    document: &Document,
+    object: NodeId,
+) -> Option<(NodeId, AnchoredDrawing)> {
+    find_anchored_drawing_in_blocks(document.body(), object)
+}
+
+fn find_anchored_drawing_in_blocks(
+    blocks: &[BlockNode],
+    object: NodeId,
+) -> Option<(NodeId, AnchoredDrawing)> {
+    for block in blocks {
+        match block {
+            BlockNode::Paragraph(para) => {
+                for inline in &para.inlines {
+                    if let InlineNode::AnchoredDrawing(drawing) = inline
+                        && drawing.id == object
+                    {
+                        return Some((para.id, (**drawing).clone()));
+                    }
+                }
+            }
+            BlockNode::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        if let Some(found) = find_anchored_drawing_in_blocks(&cell.blocks, object) {
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+            BlockNode::Sdt(sdt) => {
+                if let Some(found) = find_anchored_drawing_in_blocks(&sdt.blocks, object) {
+                    return Some(found);
+                }
+            }
+            BlockNode::AltChunk(_) => {}
+        }
+    }
+    None
+}
+
 /// Resolves a DrawingML group carrier through the same bounded body traversal
 /// used by the geometry reads. Nested groups are included so the retained
 /// geometry helper has one model lookup contract even though initial selection
@@ -31767,6 +31977,549 @@ mod tests {
             .get(&reopened_qr.media)
             .expect("media ref");
         assert_eq!(reopened.resources.get(&reference.part_name), Some(PNG));
+    }
+
+    #[test]
+    fn dragging_qr_from_body_paragraph_into_table_cell_reparents_anchor() {
+        const PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52,
+        ];
+        const QR_ID: &str = "57655b95-5e00-4028-8b0d-c30fc38d1356";
+
+        let mut doc = open_document(RICH_DOCX).expect("open docx");
+        let defs = doc.document.definitions().clone();
+        let body_para_id = doc.edit_ids.next_id().expect("body para id");
+        let body_run_id = doc.edit_ids.next_id().expect("body run id");
+        let tbl_id = doc.edit_ids.next_id().expect("table id");
+        let r0_id = doc.edit_ids.next_id().expect("row 0 id");
+        let c00_id = doc.edit_ids.next_id().expect("cell 0,0 id");
+        let p00_id = doc.edit_ids.next_id().expect("para 0,0 id");
+        let r00_id = doc.edit_ids.next_id().expect("run 0,0 id");
+        let c01_id = doc.edit_ids.next_id().expect("cell 0,1 id");
+        let p01_id = doc.edit_ids.next_id().expect("para 0,1 id");
+        let r01_id = doc.edit_ids.next_id().expect("run 0,1 id");
+        let r1_id = doc.edit_ids.next_id().expect("row 1 id");
+        let c10_id = doc.edit_ids.next_id().expect("cell 1,0 id");
+        let p10_id = doc.edit_ids.next_id().expect("para 1,0 id");
+        let c11_id = doc.edit_ids.next_id().expect("cell 1,1 id");
+        let p11_id = doc.edit_ids.next_id().expect("para 1,1 id");
+        let doc_id = doc.edit_ids.next_id().expect("doc id");
+
+        let body_para = BlockNode::Paragraph(Paragraph {
+            id: body_para_id,
+            properties: ParagraphProperties::default().into(),
+            inlines: vec![InlineNode::Run(Run {
+                id: body_run_id,
+                properties: RunProperties::default().into(),
+                text: "Demikian proposal ini disusun.".to_owned(),
+            })],
+        });
+        let table = BlockNode::Table(Box::new(Table {
+            id: tbl_id,
+            properties: TableProperties::default(),
+            grid: vec![
+                GridColumn {
+                    width_twips: Some(3006),
+                },
+                GridColumn {
+                    width_twips: Some(3018),
+                },
+            ],
+            grid_change: None,
+            rows: vec![
+                TableRow {
+                    id: r0_id,
+                    properties: Default::default(),
+                    cells: vec![
+                        TableCell {
+                            id: c00_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3006)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p00_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![InlineNode::Run(Run {
+                                    id: r00_id,
+                                    properties: RunProperties::default().into(),
+                                    text: "Pemohon".to_owned(),
+                                })],
+                            })],
+                        },
+                        TableCell {
+                            id: c01_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3018)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p01_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![InlineNode::Run(Run {
+                                    id: r01_id,
+                                    properties: RunProperties::default().into(),
+                                    text: "Mengetahui".to_owned(),
+                                })],
+                            })],
+                        },
+                    ],
+                },
+                TableRow {
+                    id: r1_id,
+                    properties: Default::default(),
+                    cells: vec![
+                        TableCell {
+                            id: c10_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3006)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p10_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![],
+                            })],
+                        },
+                        TableCell {
+                            id: c11_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3018)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p11_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![],
+                            })],
+                        },
+                    ],
+                },
+            ],
+        }));
+
+        doc.document = Document::new(doc_id, vec![body_para, table], defs).expect("doc");
+        doc.repaginate();
+
+        // Insert QR in body paragraph ABOVE the signature table (same as EDW signing flow).
+        doc.insert_floating_image(
+            &body_para_id.to_string(),
+            0,
+            PNG.to_vec(),
+            723_900.0,
+            723_900.0,
+            "image/png".to_owned(),
+            Some(914_400.0),
+            Some(914_400.0),
+            Some(QR_ID.to_owned()),
+        )
+        .expect("insert QR in body paragraph");
+
+        let (initial_owner, qr) = doc
+            .document
+            .body()
+            .iter()
+            .find_map(|block| match block {
+                BlockNode::Paragraph(p) => p.inlines.iter().find_map(|inline| match inline {
+                    InlineNode::AnchoredDrawing(d) if d.persistent_id.as_deref() == Some(QR_ID) => {
+                        Some((p.id, d.clone()))
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .expect("QR starts in body paragraph");
+        assert_eq!(initial_owner, body_para_id);
+        let qr_node_id = qr.id;
+
+        // Drag the QR so its center lands inside the "Mengetahui" signature cell (p11_id).
+        let (_, target_rect) =
+            casual_doc_layout::anchor::paragraph_anchor_box(doc.painted_layout(), p11_id)
+                .expect("Mengetahui signature cell paragraph is laid out");
+        let drop_left_emu = f64::from(target_rect.origin.x.raw() + 100) * EMU_PER_TWIP;
+        let drop_top_emu = f64::from(target_rect.origin.y.raw() + 10) * EMU_PER_TWIP;
+        doc.set_object_anchor_position(&qr_node_id.to_string(), drop_left_emu, drop_top_emu)
+            .expect("drag QR into table cell");
+
+        // Model check: QR is no longer in body paragraph above the table; it is inside p11_id.
+        let (new_owner, moved_qr) =
+            find_anchored_drawing_owner(&doc.document, qr_node_id).expect("QR remains in document");
+        assert_eq!(
+            new_owner, p11_id,
+            "QR must be re-parented into the Mengetahui table cell paragraph"
+        );
+        assert_eq!(moved_qr.persistent_id.as_deref(), Some(QR_ID));
+        assert_eq!(moved_qr.extent.width_emu, 723_900);
+        assert_eq!(moved_qr.extent.height_emu, 723_900);
+        assert_eq!(
+            moved_qr.anchor.horizontal.relative_from,
+            HorizontalAnchor::Column
+        );
+        assert_eq!(
+            moved_qr.anchor.vertical.relative_from,
+            VerticalAnchor::Paragraph
+        );
+
+        // Exported DOCX XML check: <wp:anchor> is nested inside <w:tc> inside <w:tbl>.
+        let saved = doc.export_docx().expect("export DOCX");
+        let mut package = DocxPackage::open(&saved, PackageLimits::default()).expect("valid DOCX");
+        let xml_bytes = package
+            .read_part("word/document.xml")
+            .expect("document.xml");
+        let xml = String::from_utf8(xml_bytes).expect("utf8 xml");
+
+        let tbl_start = xml.find("<w:tbl>").expect("table present");
+        let tbl_end = xml.find("</w:tbl>").expect("table end") + "</w:tbl>".len();
+        let qr_pos = xml.find(QR_ID).expect("QR persistentId in document.xml");
+        assert!(
+            qr_pos > tbl_start && qr_pos < tbl_end,
+            "QR wp:anchor must be inside <w:tbl>, not in the paragraph above it"
+        );
+        let anchor_start = xml[..qr_pos].rfind("<wp:anchor ").expect("wp:anchor start");
+        let before_anchor = &xml[..anchor_start];
+        assert!(
+            before_anchor.rfind("<w:tc>").unwrap() > before_anchor.rfind("</w:tc>").unwrap_or(0),
+            "QR wp:anchor must be nested inside <w:tc>"
+        );
+        let anchor_end = xml[qr_pos..].find("</wp:anchor>").unwrap() + qr_pos + 12;
+        let anchor_xml = &xml[anchor_start..anchor_end];
+        assert!(anchor_xml.contains(r#"relativeFrom="column""#));
+        assert!(anchor_xml.contains(r#"relativeFrom="paragraph""#));
+        assert!(!anchor_xml.contains(r#"relativeFrom="page""#));
+
+        // Undo moves it back above the table; Redo puts it back inside the cell.
+        doc.undo().expect("undo move");
+        let (undone_owner, _) = find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap();
+        assert_eq!(undone_owner, body_para_id);
+        doc.redo().expect("redo move");
+        let (redone_owner, _) = find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap();
+        assert_eq!(redone_owner, p11_id);
+    }
+
+    #[test]
+    fn dragging_qr_preserves_exact_position_moves_between_cells_and_exits_table() {
+        const PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52,
+        ];
+        const QR_ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+        let mut doc = open_document(RICH_DOCX).expect("open docx");
+        let defs = doc.document.definitions().clone();
+        let body_para_id = doc.edit_ids.next_id().expect("body para id");
+        let body_run_id = doc.edit_ids.next_id().expect("body run id");
+        let tbl_id = doc.edit_ids.next_id().expect("table id");
+        let r0_id = doc.edit_ids.next_id().expect("row 0 id");
+        let c00_id = doc.edit_ids.next_id().expect("cell 0,0 id");
+        let p00_id = doc.edit_ids.next_id().expect("para 0,0 id");
+        let r00_id = doc.edit_ids.next_id().expect("run 0,0 id");
+        let c01_id = doc.edit_ids.next_id().expect("cell 0,1 id");
+        let p01_id = doc.edit_ids.next_id().expect("para 0,1 id");
+        let r01_id = doc.edit_ids.next_id().expect("run 0,1 id");
+        let r1_id = doc.edit_ids.next_id().expect("row 1 id");
+        let c10_id = doc.edit_ids.next_id().expect("cell 1,0 id");
+        let p10_id = doc.edit_ids.next_id().expect("para 1,0 id");
+        let c11_id = doc.edit_ids.next_id().expect("cell 1,1 id");
+        let p11_id = doc.edit_ids.next_id().expect("para 1,1 id");
+        let doc_id = doc.edit_ids.next_id().expect("doc id");
+
+        let body_para = BlockNode::Paragraph(Paragraph {
+            id: body_para_id,
+            properties: ParagraphProperties::default().into(),
+            inlines: vec![InlineNode::Run(Run {
+                id: body_run_id,
+                properties: RunProperties::default().into(),
+                text: "Demikian proposal ini disusun.".to_owned(),
+            })],
+        });
+        let tall_row = casual_doc_model::v1::TableRowProperties {
+            height: casual_doc_model::v1::RowHeight {
+                value_twips: Some(2_000),
+                rule: Some(casual_doc_model::v1::HeightRule::AtLeast),
+            },
+            ..Default::default()
+        };
+        let table = BlockNode::Table(Box::new(Table {
+            id: tbl_id,
+            properties: TableProperties::default(),
+            grid: vec![
+                GridColumn {
+                    width_twips: Some(3_600),
+                },
+                GridColumn {
+                    width_twips: Some(3_600),
+                },
+            ],
+            grid_change: None,
+            rows: vec![
+                TableRow {
+                    id: r0_id,
+                    properties: Default::default(),
+                    cells: vec![
+                        TableCell {
+                            id: c00_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3_600)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p00_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![InlineNode::Run(Run {
+                                    id: r00_id,
+                                    properties: RunProperties::default().into(),
+                                    text: "Pemohon".to_owned(),
+                                })],
+                            })],
+                        },
+                        TableCell {
+                            id: c01_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3_600)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p01_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![InlineNode::Run(Run {
+                                    id: r01_id,
+                                    properties: RunProperties::default().into(),
+                                    text: "Mengetahui".to_owned(),
+                                })],
+                            })],
+                        },
+                    ],
+                },
+                TableRow {
+                    id: r1_id,
+                    properties: tall_row,
+                    cells: vec![
+                        TableCell {
+                            id: c10_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3_600)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p10_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![],
+                            })],
+                        },
+                        TableCell {
+                            id: c11_id,
+                            properties: TableCellProperties {
+                                width: Some(TableWidth::dxa(3_600)),
+                                ..Default::default()
+                            },
+                            blocks: vec![BlockNode::Paragraph(Paragraph {
+                                id: p11_id,
+                                properties: ParagraphProperties::default().into(),
+                                inlines: vec![],
+                            })],
+                        },
+                    ],
+                },
+            ],
+        }));
+
+        doc.document = Document::new(doc_id, vec![body_para, table], defs).expect("doc");
+        doc.repaginate();
+
+        // Insert QR (1140x1140 twips = 723_900 EMU) above the signature table.
+        doc.insert_floating_image(
+            &body_para_id.to_string(),
+            0,
+            PNG.to_vec(),
+            723_900.0,
+            723_900.0,
+            "image/png".to_owned(),
+            Some(914_400.0),
+            Some(914_400.0),
+            Some(QR_ID.to_owned()),
+        )
+        .expect("insert QR");
+        let (_, qr) = doc
+            .document
+            .body()
+            .iter()
+            .find_map(|block| match block {
+                BlockNode::Paragraph(p) => p.inlines.iter().find_map(|inline| match inline {
+                    InlineNode::AnchoredDrawing(d) if d.persistent_id.as_deref() == Some(QR_ID) => {
+                        Some((p.id, d.clone()))
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .expect("QR in body");
+        let qr_node_id = qr.id;
+        let qr_id = qr_node_id.to_string();
+
+        // 1. Drag QR to the CENTER of the right cell (p11_id).
+        let (_, p11_rect) =
+            casual_doc_layout::anchor::paragraph_anchor_box(doc.painted_layout(), p11_id)
+                .expect("p11 laid out");
+        let qr_w_twip = doc.object_box_for_subject(qr_node_id).unwrap().rect.size.width.raw();
+        let qr_h_twip = doc.object_box_for_subject(qr_node_id).unwrap().rect.size.height.raw();
+        let center_drop_x = p11_rect.origin.x.raw() + (p11_rect.size.width.raw() - qr_w_twip) / 2;
+        let center_drop_y = p11_rect.origin.y.raw() + 430;
+        doc.set_object_anchor_position(
+            &qr_id,
+            f64::from(center_drop_x) * EMU_PER_TWIP,
+            f64::from(center_drop_y) * EMU_PER_TWIP,
+        )
+        .expect("drag to center of p11");
+
+        let (owner, moved) = find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap();
+        assert_eq!(owner, p11_id);
+        let placed = doc.object_box_for_subject(qr_node_id).unwrap();
+        assert_eq!(
+            placed.rect.origin.x.raw(),
+            center_drop_x,
+            "laid-out X inside right cell must match drop X (no jump to table left edge)"
+        );
+        assert_eq!(
+            placed.rect.origin.y.raw(),
+            center_drop_y,
+            "laid-out Y inside right cell must match drop Y"
+        );
+        assert_eq!(moved.anchor.horizontal.relative_from, HorizontalAnchor::Column);
+        assert_eq!(moved.anchor.vertical.relative_from, VerticalAnchor::Paragraph);
+        let expected_h_emu = i64::from(center_drop_x - p11_rect.origin.x.raw()) * EMU_PER_TWIP_I64;
+        let expected_v_emu = i64::from(center_drop_y - p11_rect.origin.y.raw()) * EMU_PER_TWIP_I64;
+        assert_eq!(
+            moved.anchor.horizontal.position,
+            HorizontalPosition::Offset(expected_h_emu)
+        );
+        assert_eq!(
+            moved.anchor.vertical.position,
+            VerticalPosition::Offset(expected_v_emu)
+        );
+
+        // 2. Drag QR to another position within the same right cell (p11_id).
+        let shifted_x = p11_rect.origin.x.raw() + 250;
+        let shifted_y = p11_rect.origin.y.raw() + 180;
+        doc.set_object_anchor_position(
+            &qr_id,
+            f64::from(shifted_x) * EMU_PER_TWIP,
+            f64::from(shifted_y) * EMU_PER_TWIP,
+        )
+        .expect("drag to shifted pos in p11");
+        let (owner2, moved2) = find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap();
+        assert_eq!(owner2, p11_id);
+        let placed2 = doc.object_box_for_subject(qr_node_id).unwrap();
+        assert_eq!(placed2.rect.origin.x.raw(), shifted_x);
+        assert_eq!(placed2.rect.origin.y.raw(), shifted_y);
+        assert_eq!(
+            moved2.anchor.horizontal.position,
+            HorizontalPosition::Offset(i64::from(shifted_x - p11_rect.origin.x.raw()) * EMU_PER_TWIP_I64)
+        );
+        assert_eq!(
+            moved2.anchor.vertical.position,
+            VerticalPosition::Offset(i64::from(shifted_y - p11_rect.origin.y.raw()) * EMU_PER_TWIP_I64)
+        );
+
+        // Verify exported DOCX XML keeps the exact cell-relative posOffsets.
+        let saved_in_cell = doc.export_docx().expect("export DOCX in cell");
+        let mut pkg_in_cell = DocxPackage::open(&saved_in_cell, PackageLimits::default()).unwrap();
+        let xml_in_cell = String::from_utf8(pkg_in_cell.read_part("word/document.xml").unwrap()).unwrap();
+        let qr_pos = xml_in_cell.find(QR_ID).expect("QR in xml");
+        let a_start = xml_in_cell[..qr_pos].rfind("<wp:anchor ").unwrap();
+        let a_end = xml_in_cell[qr_pos..].find("</wp:anchor>").unwrap() + qr_pos + 12;
+        let a_xml = &xml_in_cell[a_start..a_end];
+        let want_h = format!(
+            r#"<wp:positionH relativeFrom="column"><wp:posOffset>{}</wp:posOffset></wp:positionH>"#,
+            i64::from(shifted_x - p11_rect.origin.x.raw()) * EMU_PER_TWIP_I64
+        );
+        let want_v = format!(
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>{}</wp:posOffset></wp:positionV>"#,
+            i64::from(shifted_y - p11_rect.origin.y.raw()) * EMU_PER_TWIP_I64
+        );
+        assert!(a_xml.contains(&want_h), "expected {want_h} in {a_xml}");
+        assert!(a_xml.contains(&want_v), "expected {want_v} in {a_xml}");
+
+        // 3. Drag QR BETWEEN cells: from right cell (p11_id) to left cell (p10_id).
+        let (_, p10_rect) =
+            casual_doc_layout::anchor::paragraph_anchor_box(doc.painted_layout(), p10_id)
+                .expect("p10 laid out");
+        let left_cell_x = p10_rect.origin.x.raw() + 300;
+        let left_cell_y = p10_rect.origin.y.raw() + 260;
+        doc.set_object_anchor_position(
+            &qr_id,
+            f64::from(left_cell_x) * EMU_PER_TWIP,
+            f64::from(left_cell_y) * EMU_PER_TWIP,
+        )
+        .expect("drag from p11 to p10");
+        let (owner3, _) = find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap();
+        assert_eq!(owner3, p10_id, "QR must re-parent from p11 to p10");
+        let placed3 = doc.object_box_for_subject(qr_node_id).unwrap();
+        assert_eq!(placed3.rect.origin.x.raw(), left_cell_x);
+        assert_eq!(placed3.rect.origin.y.raw(), left_cell_y);
+
+        // 4. Drag QR OUT of table: below the table (center clearly outside table).
+        let out_x = p10_rect.origin.x.raw() + 500;
+        let out_y = p10_rect.origin.y.raw() + 2_600;
+        doc.set_object_anchor_position(
+            &qr_id,
+            f64::from(out_x) * EMU_PER_TWIP,
+            f64::from(out_y) * EMU_PER_TWIP,
+        )
+        .expect("drag out of table");
+        let (owner4, moved4) = find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap();
+        assert_eq!(
+            owner4, body_para_id,
+            "QR dragged out of table must re-parent back to a body paragraph"
+        );
+        assert_eq!(moved4.anchor.horizontal.relative_from, HorizontalAnchor::Page);
+        assert_eq!(moved4.anchor.vertical.relative_from, VerticalAnchor::Page);
+        let placed4 = doc.object_box_for_subject(qr_node_id).unwrap();
+        assert_eq!(placed4.rect.origin.x.raw(), out_x);
+        assert_eq!(placed4.rect.origin.y.raw(), out_y);
+
+        // Verify exported DOCX XML places QR OUTSIDE <w:tbl> with exact page coords.
+        let saved_out = doc.export_docx().expect("export DOCX outside table");
+        let mut pkg_out = DocxPackage::open(&saved_out, PackageLimits::default()).unwrap();
+        let xml_out = String::from_utf8(pkg_out.read_part("word/document.xml").unwrap()).unwrap();
+        let tbl_start = xml_out.find("<w:tbl>").unwrap();
+        let tbl_end = xml_out.find("</w:tbl>").unwrap() + "</w:tbl>".len();
+        let qr_out_pos = xml_out.find(QR_ID).unwrap();
+        assert!(
+            qr_out_pos < tbl_start || qr_out_pos > tbl_end,
+            "QR dragged out of table must export outside <w:tbl>"
+        );
+        let want_out_h = format!(
+            r#"<wp:positionH relativeFrom="page"><wp:posOffset>{}</wp:posOffset></wp:positionH>"#,
+            i64::from(out_x) * EMU_PER_TWIP_I64
+        );
+        let want_out_v = format!(
+            r#"<wp:positionV relativeFrom="page"><wp:posOffset>{}</wp:posOffset></wp:positionV>"#,
+            i64::from(out_y) * EMU_PER_TWIP_I64
+        );
+        assert!(xml_out.contains(&want_out_h), "expected {want_out_h}");
+        assert!(xml_out.contains(&want_out_v), "expected {want_out_v}");
+
+        // 5. Undo/redo across the full sequence.
+        let _ = qr_h_twip;
+        doc.undo().expect("undo exit table");
+        assert_eq!(
+            find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap().0,
+            p10_id
+        );
+        doc.undo().expect("undo cell switch");
+        assert_eq!(
+            find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap().0,
+            p11_id
+        );
+        doc.redo().expect("redo cell switch");
+        assert_eq!(
+            find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap().0,
+            p10_id
+        );
+        doc.redo().expect("redo exit table");
+        assert_eq!(
+            find_anchored_drawing_owner(&doc.document, qr_node_id).unwrap().0,
+            body_para_id
+        );
     }
 
     #[test]

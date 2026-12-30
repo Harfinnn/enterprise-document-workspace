@@ -2,6 +2,8 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -32,6 +34,8 @@ import {
   registerProfileSyncHandler,
   type ProfileSyncResult,
 } from "./services/api";
+
+import WorkspaceBackdrop3D from "./components/ui/WorkspaceBackdrop3D";
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -64,6 +68,48 @@ function hasStoredSessionToken(): boolean {
     sessionStorage.getItem("edw_access_token") ||
     sessionStorage.getItem("edw_refresh_token"),
   );
+}
+
+const INTERNAL_NAV_QUERY_PARAMS = [
+  "dashboard",
+  "roleSection",
+  "roleId",
+  "versionManagement",
+  "versionId",
+  "documentDetail",
+  "reviewRequest",
+  "reviewSearch",
+  "reviewStatus",
+  "reviewPage",
+  "approvalRequest",
+  "approvalHistory",
+  "signatureTab",
+  "signatureRequestId",
+] as const;
+
+function clearInternalNavigationUrlState(): void {
+  const url = new URL(window.location.href);
+  let changed = false;
+
+  for (const param of INTERNAL_NAV_QUERY_PARAMS) {
+    if (url.searchParams.has(param)) {
+      url.searchParams.delete(param);
+      changed = true;
+    }
+  }
+
+  const nextState =
+    window.history.state && typeof window.history.state === "object"
+      ? { ...(window.history.state as Record<string, unknown>) }
+      : {};
+  const hadDashboardMenu = "dashboardMenu" in nextState;
+  if (hadDashboardMenu) {
+    delete nextState.dashboardMenu;
+  }
+
+  if (changed || hadDashboardMenu) {
+    window.history.replaceState(nextState, "", url);
+  }
 }
 
 function readStoredUser(): LoginResponse["user"] | null {
@@ -247,6 +293,12 @@ function App() {
       sessionStorage.removeItem("edw_refresh_token");
       sessionStorage.removeItem("edw_user");
 
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("edw-active-menu-"))
+        .forEach((key) => localStorage.removeItem(key));
+
+      clearInternalNavigationUrlState();
+
       setDashboardUser(null);
       setMustChangePassword(false);
       setIsAuthSyncing(false);
@@ -375,7 +427,13 @@ function App() {
   }, [consumeProfileResponse]);
 
   useEffect(() => {
-    if (activationMode || resetMode || isPublicVerificationRoute || isPublicDocumentVerificationRoute) return;
+    if (
+      activationMode ||
+      resetMode ||
+      isPublicVerificationRoute ||
+      isPublicDocumentVerificationRoute
+    )
+      return;
 
     let isMounted = true;
 
@@ -414,7 +472,13 @@ function App() {
     return () => {
       isMounted = false;
     };
-  }, [activationMode, resetMode, isPublicVerificationRoute, isPublicDocumentVerificationRoute, consumeProfileResponse]);
+  }, [
+    activationMode,
+    resetMode,
+    isPublicVerificationRoute,
+    isPublicDocumentVerificationRoute,
+    consumeProfileResponse,
+  ]);
 
   useEffect(() => {
     if (resendCountdown <= 0) return;
@@ -453,6 +517,11 @@ function App() {
 
       sessionStorage.setItem("edw_access_token", data.accessToken);
       sessionStorage.setItem("edw_refresh_token", data.refreshToken);
+
+      // Clear stale saved menus on fresh login so each role lands on its default dashboard.
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("edw-active-menu-"))
+        .forEach((key) => localStorage.removeItem(key));
 
       if (rememberMe) {
         localStorage.setItem("edw_remembered_email", normalizedEmail);
@@ -586,6 +655,11 @@ function App() {
 
       sessionStorage.setItem("edw_access_token", data.accessToken);
       sessionStorage.setItem("edw_refresh_token", data.refreshToken);
+
+      // Clear stale saved menus on fresh login so each role lands on its default dashboard.
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("edw-active-menu-"))
+        .forEach((key) => localStorage.removeItem(key));
       const profileResult = await syncCurrentProfile();
       if (profileResult !== "synced") {
         setFirstLoginError(
@@ -693,6 +767,12 @@ function App() {
       sessionStorage.removeItem("edw_access_token");
       sessionStorage.removeItem("edw_refresh_token");
       sessionStorage.removeItem("edw_user");
+
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("edw-active-menu-"))
+        .forEach((key) => localStorage.removeItem(key));
+
+      clearInternalNavigationUrlState();
 
       setDashboardUser(null);
       setPassword("");
@@ -1005,12 +1085,18 @@ function App() {
   };
 
   if (isPublicDocumentVerificationRoute) {
-    return <PublicDocumentVerificationPage identifier={publicDocumentVerificationIdentifier} />;
+    return (
+      <PublicDocumentVerificationPage
+        identifier={publicDocumentVerificationIdentifier}
+      />
+    );
   }
 
   if (isPublicVerificationRoute) {
     return (
-      <PublicSignatureVerificationPage identifier={publicVerificationIdentifier} />
+      <PublicSignatureVerificationPage
+        identifier={publicVerificationIdentifier}
+      />
     );
   }
 
@@ -1192,22 +1278,21 @@ function App() {
     <main className="h-dvh w-full overflow-hidden bg-white lg:grid lg:grid-cols-[1.05fr_0.95fr]">
       {/* LEFT PANEL */}
       <section className="relative hidden min-h-screen overflow-hidden bg-edw-navy px-12 py-12 text-white lg:flex lg:flex-col lg:justify-between xl:px-20">
-        <div className="absolute -right-40 top-20 h-96 w-96 rounded-full border border-white/10" />
-        <div className="absolute -right-20 top-40 h-72 w-72 rounded-full border border-white/10" />
-        <div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-edw-teal/20 blur-3xl" />
+        <WorkspaceBackdrop3D />
+        <div className="pointer-events-none absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-edw-teal/20 blur-3xl" />
 
         <div className="relative z-10 flex items-center">
           {/* BRAND LOGO */}
-          <div className="relative z-10 flex shrink-0 -translate-y-20 items-center">
+          <div className="relative z-10 flex shrink-0 -translate-y-1 items-center -ml-5">
             <img
-              src="/images/logoNew.png"
+              src="/images/ByALKINDO.svg"
               alt="EDW - Enterprise Document Workspace"
-              className="block h-auto w-60 max-w-full object-contain"
+              className="block h-auto w-70 max-w-full object-contain"
             />
           </div>
         </div>
 
-        <div className="relative z-10 max-w-xl -translate-y-30">
+        <div className="relative z-10 max-w-xl -translate-y-15">
           <h2 className="text-5xl font-bold leading-tight xl:text-6xl">
             Your documents.
             <br />
@@ -1224,16 +1309,19 @@ function App() {
               icon={<Files size={20} />}
               title="Manage"
               description="Document control"
+              delay={100}
             />
             <Feature
               icon={<Cloud size={20} />}
               title="Collaborate"
               description="Work together"
+              delay={220}
             />
             <Feature
               icon={<ShieldCheck size={20} />}
               title="Secure"
               description="Enterprise security"
+              delay={340}
             />
           </div>
         </div>
@@ -2298,16 +2386,82 @@ function Feature({
   icon,
   title,
   description,
+  delay = 0,
 }: {
   icon: ReactNode;
   title: string;
   description: string;
+  delay?: number;
 }) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [delay]);
+
+  const handleMouseMove = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const card = cardRef.current;
+    if (!card) return;
+
+    const rect = card.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    const rotateY = ((x - rect.width / 2) / (rect.width / 2)) * 8;
+    const rotateX = ((y - rect.height / 2) / (rect.height / 2)) * -8;
+
+    card.style.transition =
+      "transform 120ms ease-out, border-color 300ms ease, box-shadow 300ms ease";
+    card.style.transform = `perspective(700px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateY(-4px)`;
+
+    if (glowRef.current) {
+      glowRef.current.style.opacity = "1";
+      glowRef.current.style.background = `radial-gradient(160px circle at ${x}px ${y}px, rgba(34, 211, 238, 0.22), transparent 70%)`;
+    }
+  };
+
+  const handleMouseLeave = () => {
+    const card = cardRef.current;
+    if (!card) return;
+
+    card.style.transition =
+      "transform 400ms ease-out, border-color 300ms ease, box-shadow 300ms ease";
+    card.style.transform =
+      "perspective(700px) rotateX(0deg) rotateY(0deg) translateY(0px)";
+
+    if (glowRef.current) {
+      glowRef.current.style.opacity = "0";
+    }
+  };
+
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-      <div className="mb-3 text-edw-cyan">{icon}</div>
-      <p className="text-sm font-semibold text-white">{title}</p>
-      <p className="mt-1 text-xs text-slate-400">{description}</p>
+    <div
+      className={`transition-all duration-700 ease-out ${
+        visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
+      }`}
+    >
+      <div
+        ref={cardRef}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        className="group relative h-full overflow-hidden rounded-xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-md will-change-transform hover:border-edw-cyan/40 hover:shadow-lg hover:shadow-edw-teal/20"
+      >
+        <div
+          ref={glowRef}
+          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300"
+        />
+
+        <div className="relative z-10">
+          <div className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-lg bg-edw-cyan/10 text-edw-cyan transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3">
+            {icon}
+          </div>
+          <p className="text-sm font-semibold text-white">{title}</p>
+          <p className="mt-1 text-xs text-slate-300/80">{description}</p>
+        </div>
+      </div>
     </div>
   );
 }

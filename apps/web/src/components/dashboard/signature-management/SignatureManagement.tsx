@@ -110,7 +110,43 @@ export default function SignatureManagement({
     : (availableTabs[0]?.key ?? "incoming");
 
   const [activeTab, setActiveTab] =
-    useState<SignatureManagementTab>(defaultTab);
+    useState<SignatureManagementTab>(() => {
+      const requestedTab = new URLSearchParams(window.location.search).get(
+        "signatureTab",
+      );
+      if (
+        requestedTab &&
+        availableTabs.some((tab) => tab.key === requestedTab)
+      ) {
+        return requestedTab as SignatureManagementTab;
+      }
+      return defaultTab;
+    });
+
+  useEffect(() => {
+    const handleSignatureNavigation = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ tab?: SignatureManagementTab; requestId?: string }>
+      ).detail;
+      if (
+        detail?.tab &&
+        availableTabs.some((tab) => tab.key === detail.tab)
+      ) {
+        setActiveTab(detail.tab);
+      }
+    };
+
+    window.addEventListener(
+      "edw:signature-navigation",
+      handleSignatureNavigation,
+    );
+    return () => {
+      window.removeEventListener(
+        "edw:signature-navigation",
+        handleSignatureNavigation,
+      );
+    };
+  }, [availableTabs]);
 
   const currentTab = availableTabs.some((tab) => tab.key === activeTab)
     ? activeTab
@@ -325,10 +361,6 @@ export default function SignatureManagement({
   }, []);
 
   const loadData = useCallback(async () => {
-    if (!currentTab || !["incoming", "tasks"].includes(currentTab)) {
-      return;
-    }
-
     try {
       if (currentTab === "incoming") {
         const response = (await SignatureRequestService.getIncomingRequests({

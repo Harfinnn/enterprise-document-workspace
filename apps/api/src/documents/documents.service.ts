@@ -32,6 +32,8 @@ import {
   DocumentStatus,
   DocumentClassification,
   ApprovalRequestStatus,
+  SignatureRequestStatus,
+  SignatureManagementReviewStatus,
   Prisma,
 } from '../generated/prisma/client.js';
 import { ShareDocumentDto } from './dto/share-document.dto.js';
@@ -192,6 +194,88 @@ function diffDocumentParagraphs(fromText: string, toText: string) {
     }
   }
   return { summary, changes };
+}
+
+const DEPARTMENT_REPORT_MONTH_WINDOW = 12;
+
+const PENDING_SIGNATURE_REQUEST_STATUSES: readonly SignatureRequestStatus[] = [
+  SignatureRequestStatus.SUBMITTED,
+  SignatureRequestStatus.UNDER_REVIEW,
+  SignatureRequestStatus.NEEDS_CORRECTION,
+  SignatureRequestStatus.PENDING_MANAGEMENT_REVIEW,
+  SignatureRequestStatus.APPROVED_FOR_SIGNATURE,
+  SignatureRequestStatus.IN_SIGNATURE,
+  SignatureRequestStatus.FINALIZING,
+];
+
+type DepartmentReportMonthlyRow = {
+  kind: string;
+  month: string;
+  total: number | bigint;
+};
+
+type DepartmentReportUploadTrendRow = {
+  month: string;
+  total: number | bigint;
+};
+
+type DepartmentReportApprovalMonthlyBucket = {
+  month: string;
+  submitted: number;
+  approved: number;
+  rejected: number;
+  returned: number;
+  cancelled: number;
+};
+
+type DepartmentReportSignatureMonthlyBucket = {
+  month: string;
+  submitted: number;
+  completed: number;
+  cancelled: number;
+};
+
+const DEPARTMENT_REPORT_TIME_ZONE = 'Asia/Jakarta';
+const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function formatUtcMonth(date: Date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatSqlUtcTimestamp(date: Date) {
+  return date.toISOString().slice(0, 23).replace('T', ' ');
+}
+
+export function buildDepartmentReportMonthRange(
+  referenceDate: Date = new Date(),
+): { start: string; end: string; months: string[]; timeZone: string } {
+  // Shift the UTC instant by UTC+7 so UTC getters represent Asia/Jakarta calendar fields.
+  const jakartaWallDate = new Date(referenceDate.getTime() + JAKARTA_OFFSET_MS);
+  const year = jakartaWallDate.getUTCFullYear();
+  const month = jakartaWallDate.getUTCMonth();
+  const months: string[] = [];
+
+  for (
+    let offset = DEPARTMENT_REPORT_MONTH_WINDOW - 1;
+    offset >= 0;
+    offset -= 1
+  ) {
+    months.push(formatUtcMonth(new Date(Date.UTC(year, month - offset, 1))));
+  }
+
+  // Convert WIB month boundaries (00:00:00.000 Asia/Jakarta) back to UTC timestamps.
+  const start = new Date(
+    Date.UTC(year, month - (DEPARTMENT_REPORT_MONTH_WINDOW - 1), 1) -
+      JAKARTA_OFFSET_MS,
+  );
+  const end = new Date(Date.UTC(year, month + 1, 1) - JAKARTA_OFFSET_MS);
+
+  return {
+    start: formatSqlUtcTimestamp(start),
+    end: formatSqlUtcTimestamp(end),
+    months,
+    timeZone: DEPARTMENT_REPORT_TIME_ZONE,
+  };
 }
 
 @Injectable()
@@ -3411,6 +3495,7 @@ export class DocumentsService {
   // =====================================================
   async getDepartmentReports(userId: string) {
     const context = await this.getDepartmentHeadContext(userId);
+    const monthRange = buildDepartmentReportMonthRange();
 
     const documentWhere = {
       departmentId: context.departmentId,
@@ -3426,53 +3511,185 @@ export class DocumentsService {
       },
     };
 
-    const [totalDocuments, statusGroups, approvalGroups, recentDocuments] =
-      await Promise.all([
-        this.prisma.document.count({
-          where: documentWhere,
-        }),
+    const signatureWhere = {
+      document: {
+        departmentId: context.departmentId,
+        workspaceType: DocumentWorkspaceType.DEPARTMENT,
+        deletedAt: null,
+      },
+    };
 
-        this.prisma.document.groupBy({
-          by: ['status'],
-          where: documentWhere,
-          _count: {
-            _all: true,
-          },
-        }),
+    const [
+      totalDocuments,
+      statusGroups,
+      approvalGroups,
+      recentDocuments,
+      uploadTrendRows,
+      approvalMonthlyRows,
+      signatureMonthlyRows,
+      signatureStatusGroups,
+      approvalPendingGroups,
+      pendingApprovalStepRows,
+    ] = await Promise.all([
+      this.prisma.document.count({
+        where: documentWhere,
+      }),
 
-        this.prisma.approvalRequest.groupBy({
-          by: ['status'],
-          where: approvalWhere,
-          _count: {
-            _all: true,
-          },
-        }),
+      this.prisma.document.groupBy({
+        by: ['status'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
 
-        this.prisma.document.findMany({
-          where: documentWhere,
-          orderBy: {
-            updatedAt: 'desc',
-          },
-          take: 10,
-          select: {
-            id: true,
-            documentNumber: true,
-            title: true,
-            status: true,
-            updatedAt: true,
-            documentType: {
-              select: {
-                name: true,
-              },
+      this.prisma.approvalRequest.groupBy({
+        by: ['status'],
+        where: approvalWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.findMany({
+        where: documentWhere,
+        orderBy: {
+          updatedAt: 'desc',
+        },
+        take: 10,
+        select: {
+          id: true,
+          documentNumber: true,
+          title: true,
+          status: true,
+          updatedAt: true,
+          documentType: {
+            select: {
+              name: true,
             },
-            owner: {
-              select: {
-                fullName: true,
-              },
+          },
+          owner: {
+            select: {
+              fullName: true,
             },
           },
-        }),
-      ]);
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportUploadTrendRow[]>`
+        SELECT to_char(date_trunc('month', ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "Document"
+        WHERE "departmentId" = ${context.departmentId}::uuid
+          AND "workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND "deletedAt" IS NULL
+          AND "createdAt" >= ${monthRange.start}::timestamp
+          AND "createdAt" < ${monthRange.end}::timestamp
+        GROUP BY 1
+        ORDER BY 1
+      `,
+
+      this.prisma.$queryRaw<DepartmentReportMonthlyRow[]>`
+        SELECT 'submitted' AS kind,
+               to_char(date_trunc('month', (ar."submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "ApprovalRequest" ar
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE d."departmentId" = ${context.departmentId}::uuid
+          AND d."workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND d."deletedAt" IS NULL
+          AND ar."submittedAt" >= ${monthRange.start}::timestamp
+          AND ar."submittedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT ar."status"::text AS kind,
+               to_char(date_trunc('month', (ar."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "ApprovalRequest" ar
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE d."departmentId" = ${context.departmentId}::uuid
+          AND d."workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND d."deletedAt" IS NULL
+          AND ar."completedAt" IS NOT NULL
+          AND ar."completedAt" >= ${monthRange.start}::timestamp
+          AND ar."completedAt" < ${monthRange.end}::timestamp
+          AND ar."status"::text IN ('APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED')
+        GROUP BY 1, 2
+      `,
+
+      this.prisma.$queryRaw<DepartmentReportMonthlyRow[]>`
+        SELECT 'submitted' AS kind,
+               to_char(date_trunc('month', (sr."submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."departmentId" = ${context.departmentId}::uuid
+          AND d."workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND d."deletedAt" IS NULL
+          AND sr."submittedAt" >= ${monthRange.start}::timestamp
+          AND sr."submittedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT 'completed' AS kind,
+               to_char(date_trunc('month', (sr."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."departmentId" = ${context.departmentId}::uuid
+          AND d."workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND d."deletedAt" IS NULL
+          AND sr."completedAt" IS NOT NULL
+          AND sr."completedAt" >= ${monthRange.start}::timestamp
+          AND sr."completedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT 'cancelled' AS kind,
+               to_char(date_trunc('month', (sr."cancelledAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."departmentId" = ${context.departmentId}::uuid
+          AND d."workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND d."deletedAt" IS NULL
+          AND sr."cancelledAt" IS NOT NULL
+          AND sr."cancelledAt" >= ${monthRange.start}::timestamp
+          AND sr."cancelledAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+      `,
+
+      this.prisma.signatureRequest.groupBy({
+        by: ['status'],
+        where: signatureWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.approvalRequest.groupBy({
+        by: ['revisionType'],
+        where: {
+          ...approvalWhere,
+          status: ApprovalRequestStatus.IN_PROGRESS,
+        },
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.$queryRaw<Array<{ total: number | bigint }>>`
+        SELECT COUNT(*)::int AS total
+        FROM "ApprovalStepInstance" s
+        INNER JOIN "ApprovalRequest" ar ON ar.id = s."approvalRequestId"
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE s."status" = 'PENDING'::"ApprovalStepStatus"
+          AND s."stepOrder" = ar."currentStepOrder"
+          AND ar."status" = 'IN_PROGRESS'::"ApprovalRequestStatus"
+          AND ar."revisionType" IS NULL
+          AND d."departmentId" = ${context.departmentId}::uuid
+          AND d."workspaceType" = 'DEPARTMENT'::"DocumentWorkspaceType"
+          AND d."deletedAt" IS NULL
+      `,
+    ]);
 
     const documentStatusMap = new Map(
       statusGroups.map((item) => [item.status, item._count._all]),
@@ -3480,6 +3697,127 @@ export class DocumentsService {
 
     const approvalStatusMap = new Map(
       approvalGroups.map((item) => [item.status, item._count._all]),
+    );
+
+    const uploadTrendByMonth = new Map(
+      uploadTrendRows.map((row) => [row.month, Number(row.total)]),
+    );
+
+    const uploadTrend = monthRange.months.map((month) => ({
+      month,
+      total: uploadTrendByMonth.get(month) ?? 0,
+    }));
+
+    const approvalMonthlyByMonth = new Map<
+      string,
+      DepartmentReportApprovalMonthlyBucket
+    >(
+      monthRange.months.map((month) => [
+        month,
+        {
+          month,
+          submitted: 0,
+          approved: 0,
+          rejected: 0,
+          returned: 0,
+          cancelled: 0,
+        },
+      ]),
+    );
+
+    for (const row of approvalMonthlyRows) {
+      const bucket = approvalMonthlyByMonth.get(row.month);
+      if (!bucket) continue;
+
+      const total = Number(row.total);
+
+      if (row.kind === 'submitted') {
+        bucket.submitted += total;
+      } else if (row.kind === ApprovalRequestStatus.APPROVED) {
+        bucket.approved += total;
+      } else if (row.kind === ApprovalRequestStatus.REJECTED) {
+        bucket.rejected += total;
+      } else if (row.kind === ApprovalRequestStatus.RETURNED) {
+        bucket.returned += total;
+      } else if (row.kind === ApprovalRequestStatus.CANCELLED) {
+        bucket.cancelled += total;
+      }
+    }
+
+    const approvalMonthly = monthRange.months.map(
+      (month) =>
+        approvalMonthlyByMonth.get(month) ?? {
+          month,
+          submitted: 0,
+          approved: 0,
+          rejected: 0,
+          returned: 0,
+          cancelled: 0,
+        },
+    );
+
+    const signatureMonthlyByMonth = new Map<
+      string,
+      DepartmentReportSignatureMonthlyBucket
+    >(
+      monthRange.months.map((month) => [
+        month,
+        { month, submitted: 0, completed: 0, cancelled: 0 },
+      ]),
+    );
+
+    for (const row of signatureMonthlyRows) {
+      const bucket = signatureMonthlyByMonth.get(row.month);
+      if (!bucket) continue;
+
+      const total = Number(row.total);
+
+      if (row.kind === 'submitted') {
+        bucket.submitted += total;
+      } else if (row.kind === 'completed') {
+        bucket.completed += total;
+      } else if (row.kind === 'cancelled') {
+        bucket.cancelled += total;
+      }
+    }
+
+    const signatureMonthly = monthRange.months.map(
+      (month) =>
+        signatureMonthlyByMonth.get(month) ?? {
+          month,
+          submitted: 0,
+          completed: 0,
+          cancelled: 0,
+        },
+    );
+
+    const signatureStatusMap = new Map(
+      signatureStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+
+    const signaturesByStatus = Object.values(SignatureRequestStatus).map(
+      (status) => ({
+        status,
+        total: signatureStatusMap.get(status) ?? 0,
+      }),
+    );
+
+    let pendingReviewRequests = 0;
+    let pendingApprovals = 0;
+
+    for (const group of approvalPendingGroups) {
+      if (group.revisionType === null) {
+        pendingApprovals += group._count._all;
+      } else {
+        pendingReviewRequests += group._count._all;
+      }
+    }
+
+    const pendingApprovalSteps = Number(pendingApprovalStepRows[0]?.total ?? 0);
+
+    const pendingSignatures = PENDING_SIGNATURE_REQUEST_STATUSES.reduce(
+      (total, status) => total + (signatureStatusMap.get(status) ?? 0),
+      0,
     );
 
     const activeDocuments =
@@ -3502,6 +3840,9 @@ export class DocumentsService {
         totalDocuments,
         activeDocuments,
         obsoleteDocuments,
+        pendingReview: pendingReviewRequests,
+        pendingApprovals,
+        pendingSignatures,
       },
 
       documents: {
@@ -3509,6 +3850,7 @@ export class DocumentsService {
           status,
           total: documentStatusMap.get(status) ?? 0,
         })),
+        uploadTrend,
       },
 
       approvals: {
@@ -3519,9 +3861,1222 @@ export class DocumentsService {
         rejected: approvalStatusMap.get(ApprovalRequestStatus.REJECTED) ?? 0,
         returned: approvalStatusMap.get(ApprovalRequestStatus.RETURNED) ?? 0,
         cancelled: approvalStatusMap.get(ApprovalRequestStatus.CANCELLED) ?? 0,
+        monthly: approvalMonthly,
+      },
+
+      signatures: {
+        byStatus: signaturesByStatus,
+        monthly: signatureMonthly,
+      },
+
+      pendingTasks: {
+        reviewRequests: pendingReviewRequests,
+        approvalSteps: pendingApprovalSteps,
+        signatureTasks: pendingSignatures,
+        total:
+          pendingReviewRequests + pendingApprovalSteps + pendingSignatures,
       },
 
       recentDocuments,
+    };
+  }
+
+  // =====================================================
+  // DOCUMENT CONTROL REPORTS - DOCUMENT CONTROL & SUPERADMIN
+  // =====================================================
+
+  private async getDocumentControlContext(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        userRoles: {
+          select: {
+            role: {
+              select: {
+                code: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
+    }
+
+    const hasDocumentControlAccess = user.userRoles.some(({ role }) => {
+      const code = normalizeRoleCode(role.code);
+      return code === 'DOCUMENT_CONTROL' || code === 'SUPERADMIN';
+    });
+
+    if (!hasDocumentControlAccess) {
+      throw new ForbiddenException(
+        'Hanya Document Control atau Superadmin yang dapat mengakses laporan Document Control.',
+      );
+    }
+  }
+
+  async getDocumentControlReports(userId: string) {
+    await this.getDocumentControlContext(userId);
+    const monthRange = buildDepartmentReportMonthRange();
+    const periodStart = new Date(`${monthRange.start.replace(' ', 'T')}Z`);
+    const periodEnd = new Date(`${monthRange.end.replace(' ', 'T')}Z`);
+
+    const documentWhere = {
+      deletedAt: null,
+    };
+
+    const activeDocumentWhere = {
+      deletedAt: null,
+      status: {
+        notIn: [DocumentStatus.ARCHIVED, DocumentStatus.OBSOLETE],
+      },
+      NOT: {
+        versions: {
+          some: {
+            isOriginal: true,
+            isObsolete: true,
+          },
+        },
+      },
+    };
+
+    const obsoleteDocumentWhere = {
+      deletedAt: null,
+      OR: [
+        { status: DocumentStatus.OBSOLETE },
+        {
+          versions: {
+            some: {
+              isOriginal: true,
+              isObsolete: true,
+            },
+          },
+        },
+      ],
+    };
+
+    const approvalWhere = {
+      document: {
+        deletedAt: null,
+      },
+    };
+
+    const signatureWhere = {
+      document: {
+        deletedAt: null,
+      },
+    };
+
+    const auditWhere = {
+      createdAt: {
+        gte: periodStart,
+        lt: periodEnd,
+      },
+    };
+
+    const [
+      totalDocuments,
+      activeDocuments,
+      obsoleteDocuments,
+      documentStatusGroups,
+      documentClassificationGroups,
+      documentWorkspaceGroups,
+      documentDepartmentGroups,
+      departments,
+      uploadTrendRows,
+      approvalStatusGroups,
+      approvalMonthlyRows,
+      signatureStatusGroups,
+      signatureManagementReviewGroups,
+      signatureMonthlyRows,
+      pendingApprovalStepRows,
+      auditTotalEvents,
+      auditCategoryGroups,
+      auditRecentEvents,
+      auditActivityTrendRows,
+      recentDocuments,
+    ] = await Promise.all([
+      this.prisma.document.count({
+        where: documentWhere,
+      }),
+
+      this.prisma.document.count({
+        where: activeDocumentWhere,
+      }),
+
+      this.prisma.document.count({
+        where: obsoleteDocumentWhere,
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['status'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['classification'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['workspaceType'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['departmentId'],
+        where: {
+          deletedAt: null,
+          departmentId: {
+            not: null,
+          },
+        },
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.department.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+        },
+        orderBy: {
+          name: 'asc',
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportUploadTrendRow[]>`
+        SELECT to_char(date_trunc('month', ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "Document"
+        WHERE "deletedAt" IS NULL
+          AND "createdAt" >= ${monthRange.start}::timestamp
+          AND "createdAt" < ${monthRange.end}::timestamp
+        GROUP BY 1
+        ORDER BY 1
+      `,
+
+      this.prisma.approvalRequest.groupBy({
+        by: ['status'],
+        where: approvalWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportMonthlyRow[]>`
+        SELECT 'submitted' AS kind,
+               to_char(date_trunc('month', (ar."submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "ApprovalRequest" ar
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND ar."submittedAt" >= ${monthRange.start}::timestamp
+          AND ar."submittedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT ar."status"::text AS kind,
+               to_char(date_trunc('month', (ar."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "ApprovalRequest" ar
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND ar."completedAt" IS NOT NULL
+          AND ar."completedAt" >= ${monthRange.start}::timestamp
+          AND ar."completedAt" < ${monthRange.end}::timestamp
+          AND ar."status"::text IN ('APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED')
+        GROUP BY 1, 2
+      `,
+
+      this.prisma.signatureRequest.groupBy({
+        by: ['status'],
+        where: signatureWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.signatureRequest.groupBy({
+        by: ['managementReviewStatus'],
+        where: signatureWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportMonthlyRow[]>`
+        SELECT 'submitted' AS kind,
+               to_char(date_trunc('month', (sr."submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND sr."submittedAt" >= ${monthRange.start}::timestamp
+          AND sr."submittedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT 'completed' AS kind,
+               to_char(date_trunc('month', (sr."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND sr."completedAt" IS NOT NULL
+          AND sr."completedAt" >= ${monthRange.start}::timestamp
+          AND sr."completedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT 'cancelled' AS kind,
+               to_char(date_trunc('month', (sr."cancelledAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND sr."cancelledAt" IS NOT NULL
+          AND sr."cancelledAt" >= ${monthRange.start}::timestamp
+          AND sr."cancelledAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+      `,
+
+      this.prisma.$queryRaw<Array<{ total: number | bigint }>>`
+        SELECT COUNT(*)::int AS total
+        FROM "ApprovalStepInstance" s
+        INNER JOIN "ApprovalRequest" ar ON ar.id = s."approvalRequestId"
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        INNER JOIN "Role" r ON r.id = s."approverRoleId"
+        WHERE s."status" = 'PENDING'::"ApprovalStepStatus"
+          AND s."stepOrder" = ar."currentStepOrder"
+          AND ar."status" = 'IN_PROGRESS'::"ApprovalRequestStatus"
+          AND d."deletedAt" IS NULL
+          AND r."code" = 'DOCUMENT_CONTROL'
+      `,
+
+      this.prisma.auditLog.count({
+        where: auditWhere,
+      }),
+
+      this.prisma.auditLog.groupBy({
+        by: ['entityType'],
+        where: auditWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.auditLog.findMany({
+        where: auditWhere,
+        orderBy: {
+          createdAt: 'desc',
+        },
+        take: 10,
+        select: {
+          id: true,
+          action: true,
+          entityType: true,
+          entityId: true,
+          actorUserId: true,
+          createdAt: true,
+          actor: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportUploadTrendRow[]>`
+        SELECT to_char(date_trunc('month', ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "AuditLog"
+        WHERE "createdAt" >= ${monthRange.start}::timestamp
+          AND "createdAt" < ${monthRange.end}::timestamp
+        GROUP BY 1
+        ORDER BY 1
+      `,
+
+      this.prisma.document.findMany({
+        where: documentWhere,
+        orderBy: {
+          updatedAt: 'desc',
+        },
+        take: 10,
+        select: {
+          id: true,
+          documentNumber: true,
+          title: true,
+          status: true,
+          classification: true,
+          workspaceType: true,
+          updatedAt: true,
+          documentType: {
+            select: {
+              name: true,
+            },
+          },
+          owner: {
+            select: {
+              fullName: true,
+            },
+          },
+          department: {
+            select: {
+              name: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const documentStatusMap = new Map(
+      documentStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+    const documentClassificationMap = new Map(
+      documentClassificationGroups.map((item) => [
+        item.classification,
+        item._count._all,
+      ]),
+    );
+    const documentWorkspaceMap = new Map(
+      documentWorkspaceGroups.map((item) => [
+        item.workspaceType,
+        item._count._all,
+      ]),
+    );
+    const documentDepartmentMap = new Map(
+      documentDepartmentGroups.map((item) => [
+        item.departmentId,
+        item._count._all,
+      ]),
+    );
+
+    const uploadTrendByMonth = new Map(
+      uploadTrendRows.map((row) => [row.month, Number(row.total)]),
+    );
+    const uploadTrend = monthRange.months.map((month) => ({
+      month,
+      total: uploadTrendByMonth.get(month) ?? 0,
+    }));
+
+    const approvalStatusMap = new Map(
+      approvalStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+    const totalApprovalRequests = approvalStatusGroups.reduce(
+      (total, item) => total + item._count._all,
+      0,
+    );
+
+    const approvalMonthlyByMonth = new Map<
+      string,
+      DepartmentReportApprovalMonthlyBucket
+    >(
+      monthRange.months.map((month) => [
+        month,
+        {
+          month,
+          submitted: 0,
+          approved: 0,
+          rejected: 0,
+          returned: 0,
+          cancelled: 0,
+        },
+      ]),
+    );
+    for (const row of approvalMonthlyRows) {
+      const bucket = approvalMonthlyByMonth.get(row.month);
+      if (!bucket) continue;
+
+      const total = Number(row.total);
+
+      if (row.kind === 'submitted') {
+        bucket.submitted += total;
+      } else if (row.kind === ApprovalRequestStatus.APPROVED) {
+        bucket.approved += total;
+      } else if (row.kind === ApprovalRequestStatus.REJECTED) {
+        bucket.rejected += total;
+      } else if (row.kind === ApprovalRequestStatus.RETURNED) {
+        bucket.returned += total;
+      } else if (row.kind === ApprovalRequestStatus.CANCELLED) {
+        bucket.cancelled += total;
+      }
+    }
+    const approvalMonthly = monthRange.months.map(
+      (month) =>
+        approvalMonthlyByMonth.get(month) ?? {
+          month,
+          submitted: 0,
+          approved: 0,
+          rejected: 0,
+          returned: 0,
+          cancelled: 0,
+        },
+    );
+
+    const signatureStatusMap = new Map(
+      signatureStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+    const signaturesByStatus = Object.values(SignatureRequestStatus).map(
+      (status) => ({
+        status,
+        total: signatureStatusMap.get(status) ?? 0,
+      }),
+    );
+
+    const signatureManagementReviewMap = new Map(
+      signatureManagementReviewGroups.map((item) => [
+        item.managementReviewStatus,
+        item._count._all,
+      ]),
+    );
+    const managementReviewByStatus = Object.values(
+      SignatureManagementReviewStatus,
+    ).map((status) => ({
+      status,
+      total: signatureManagementReviewMap.get(status) ?? 0,
+    }));
+
+    const signatureMonthlyByMonth = new Map<
+      string,
+      DepartmentReportSignatureMonthlyBucket
+    >(
+      monthRange.months.map((month) => [
+        month,
+        { month, submitted: 0, completed: 0, cancelled: 0 },
+      ]),
+    );
+    for (const row of signatureMonthlyRows) {
+      const bucket = signatureMonthlyByMonth.get(row.month);
+      if (!bucket) continue;
+
+      const total = Number(row.total);
+
+      if (row.kind === 'submitted') {
+        bucket.submitted += total;
+      } else if (row.kind === 'completed') {
+        bucket.completed += total;
+      } else if (row.kind === 'cancelled') {
+        bucket.cancelled += total;
+      }
+    }
+    const signatureMonthly = monthRange.months.map(
+      (month) =>
+        signatureMonthlyByMonth.get(month) ?? {
+          month,
+          submitted: 0,
+          completed: 0,
+          cancelled: 0,
+        },
+    );
+
+    const pendingApprovalSteps = Number(
+      pendingApprovalStepRows[0]?.total ?? 0,
+    );
+    const pendingSignatureReview =
+      (signatureStatusMap.get(SignatureRequestStatus.SUBMITTED) ?? 0) +
+      (signatureStatusMap.get(SignatureRequestStatus.UNDER_REVIEW) ?? 0);
+    const pendingCorrection =
+      signatureStatusMap.get(SignatureRequestStatus.NEEDS_CORRECTION) ?? 0;
+    const pendingManagementReview =
+      signatureStatusMap.get(SignatureRequestStatus.PENDING_MANAGEMENT_REVIEW) ??
+      0;
+
+    const auditActivityTrendByMonth = new Map(
+      auditActivityTrendRows.map((row) => [row.month, Number(row.total)]),
+    );
+    const auditActivityTrend = monthRange.months.map((month) => ({
+      month,
+      total: auditActivityTrendByMonth.get(month) ?? 0,
+    }));
+    const auditByCategory = auditCategoryGroups
+      .map((item) => ({
+        category: item.entityType,
+        total: item._count._all,
+      }))
+      .sort((left, right) => right.total - left.total);
+
+    return {
+      overview: {
+        totalDocuments,
+        activeDocuments,
+        obsoleteDocuments,
+        pendingApprovals: pendingApprovalSteps,
+        pendingSignatureReview,
+        pendingCorrection,
+        pendingManagementReview,
+      },
+
+      documents: {
+        byStatus: Object.values(DocumentStatus).map((status) => ({
+          status,
+          total: documentStatusMap.get(status) ?? 0,
+        })),
+        byClassification: Object.values(DocumentClassification).map(
+          (classification) => ({
+            classification,
+            total: documentClassificationMap.get(classification) ?? 0,
+          }),
+        ),
+        byWorkspace: Object.values(DocumentWorkspaceType).map(
+          (workspaceType) => ({
+            workspaceType,
+            total: documentWorkspaceMap.get(workspaceType) ?? 0,
+          }),
+        ),
+        byDepartment: departments.map((department) => ({
+          departmentId: department.id,
+          code: department.code,
+          name: department.name,
+          total: documentDepartmentMap.get(department.id) ?? 0,
+        })),
+        uploadTrend,
+      },
+
+      approvals: {
+        total: totalApprovalRequests,
+        byStatus: Object.values(ApprovalRequestStatus).map((status) => ({
+          status,
+          total: approvalStatusMap.get(status) ?? 0,
+        })),
+        monthly: approvalMonthly,
+      },
+
+      signatures: {
+        byStatus: signaturesByStatus,
+        monthly: signatureMonthly,
+        managementReview: managementReviewByStatus,
+      },
+
+      pendingTasks: {
+        approvalInbox: pendingApprovalSteps,
+        signatureIncoming: pendingSignatureReview,
+        pendingCorrection,
+        obsoleteDocuments,
+        total:
+          pendingApprovalSteps +
+          pendingSignatureReview +
+          pendingCorrection +
+          obsoleteDocuments,
+      },
+
+      audit: {
+        totalEvents: auditTotalEvents,
+        byCategory: auditByCategory,
+        recentEvents: auditRecentEvents,
+        activityTrend: auditActivityTrend,
+      },
+
+      recentDocuments,
+    };
+  }
+
+  // =====================================================
+  // MANAGEMENT REPORTS - MANAGEMENT
+  // =====================================================
+
+  private async getManagementReportContext(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        departmentId: true,
+        userRoles: {
+          select: {
+            role: {
+              select: {
+                code: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new NotFoundException('Pengguna tidak ditemukan atau tidak aktif.');
+    }
+
+    const isManagement = user.userRoles.some(
+      ({ role }) => normalizeRoleCode(role.code) === 'MANAGEMENT',
+    );
+
+    if (!isManagement) {
+      throw new ForbiddenException(
+        'Hanya Management yang dapat mengakses laporan Management.',
+      );
+    }
+
+    return {
+      userId,
+      departmentId: user.departmentId,
+    };
+  }
+
+  async getManagementReports(userId: string) {
+    const context = await this.getManagementReportContext(userId);
+    const visibleDocumentWhere = await this.getVisibleDocumentWhere(userId);
+    const monthRange = buildDepartmentReportMonthRange();
+
+    const documentWhere = {
+      deletedAt: null,
+    };
+
+    const activeDocumentWhere = {
+      deletedAt: null,
+      status: {
+        notIn: [DocumentStatus.ARCHIVED, DocumentStatus.OBSOLETE],
+      },
+      NOT: {
+        versions: {
+          some: {
+            isOriginal: true,
+            isObsolete: true,
+          },
+        },
+      },
+    };
+
+    const obsoleteDocumentWhere = {
+      deletedAt: null,
+      OR: [
+        { status: DocumentStatus.OBSOLETE },
+        {
+          versions: {
+            some: {
+              isOriginal: true,
+              isObsolete: true,
+            },
+          },
+        },
+      ],
+    };
+
+    const approvalWhere = {
+      document: {
+        deletedAt: null,
+      },
+    };
+
+    const signatureWhere = {
+      document: {
+        deletedAt: null,
+      },
+    };
+
+    const [
+      totalDocuments,
+      activeDocuments,
+      obsoleteDocuments,
+      documentStatusGroups,
+      documentClassificationGroups,
+      documentWorkspaceGroups,
+      documentDepartmentGroups,
+      departments,
+      uploadTrendRows,
+      approvalStatusGroups,
+      approvalMonthlyRows,
+      signatureStatusGroups,
+      signatureManagementReviewGroups,
+      signatureMonthlyRows,
+      enterprisePendingManagementRows,
+      personalApprovalInboxRows,
+      managementReviewTaskCount,
+      mySignatureTaskCount,
+      pendingManagementReviewCount,
+      recentDocuments,
+    ] = await Promise.all([
+      this.prisma.document.count({
+        where: documentWhere,
+      }),
+
+      this.prisma.document.count({
+        where: activeDocumentWhere,
+      }),
+
+      this.prisma.document.count({
+        where: obsoleteDocumentWhere,
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['status'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['classification'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['workspaceType'],
+        where: documentWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.document.groupBy({
+        by: ['departmentId'],
+        where: {
+          deletedAt: null,
+          departmentId: {
+            not: null,
+          },
+        },
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.department.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+        },
+        orderBy: {
+          name: 'asc',
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportUploadTrendRow[]>`
+        SELECT to_char(date_trunc('month', ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "Document"
+        WHERE "deletedAt" IS NULL
+          AND "createdAt" >= ${monthRange.start}::timestamp
+          AND "createdAt" < ${monthRange.end}::timestamp
+        GROUP BY 1
+        ORDER BY 1
+      `,
+
+      this.prisma.approvalRequest.groupBy({
+        by: ['status'],
+        where: approvalWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportMonthlyRow[]>`
+        SELECT 'submitted' AS kind,
+               to_char(date_trunc('month', (ar."submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "ApprovalRequest" ar
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND ar."submittedAt" >= ${monthRange.start}::timestamp
+          AND ar."submittedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT ar."status"::text AS kind,
+               to_char(date_trunc('month', (ar."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "ApprovalRequest" ar
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND ar."completedAt" IS NOT NULL
+          AND ar."completedAt" >= ${monthRange.start}::timestamp
+          AND ar."completedAt" < ${monthRange.end}::timestamp
+          AND ar."status"::text IN ('APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED')
+        GROUP BY 1, 2
+      `,
+
+      this.prisma.signatureRequest.groupBy({
+        by: ['status'],
+        where: signatureWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.signatureRequest.groupBy({
+        by: ['managementReviewStatus'],
+        where: signatureWhere,
+        _count: {
+          _all: true,
+        },
+      }),
+
+      this.prisma.$queryRaw<DepartmentReportMonthlyRow[]>`
+        SELECT 'submitted' AS kind,
+               to_char(date_trunc('month', (sr."submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND sr."submittedAt" >= ${monthRange.start}::timestamp
+          AND sr."submittedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT 'completed' AS kind,
+               to_char(date_trunc('month', (sr."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND sr."completedAt" IS NOT NULL
+          AND sr."completedAt" >= ${monthRange.start}::timestamp
+          AND sr."completedAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT 'cancelled' AS kind,
+               to_char(date_trunc('month', (sr."cancelledAt" AT TIME ZONE 'UTC') AT TIME ZONE ${monthRange.timeZone}), 'YYYY-MM') AS month,
+               COUNT(*)::int AS total
+        FROM "SignatureRequest" sr
+        INNER JOIN "Document" d ON d.id = sr."documentId"
+        WHERE d."deletedAt" IS NULL
+          AND sr."cancelledAt" IS NOT NULL
+          AND sr."cancelledAt" >= ${monthRange.start}::timestamp
+          AND sr."cancelledAt" < ${monthRange.end}::timestamp
+        GROUP BY 1, 2
+      `,
+
+      this.prisma.$queryRaw<Array<{ total: number | bigint }>>`
+        SELECT COUNT(*)::int AS total
+        FROM "ApprovalStepInstance" s
+        INNER JOIN "ApprovalRequest" ar ON ar.id = s."approvalRequestId"
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        INNER JOIN "Role" r ON r.id = s."approverRoleId"
+        WHERE s."status" = 'PENDING'::"ApprovalStepStatus"
+          AND s."stepOrder" = ar."currentStepOrder"
+          AND ar."status" = 'IN_PROGRESS'::"ApprovalRequestStatus"
+          AND d."deletedAt" IS NULL
+          AND r."code" = 'MANAGEMENT'
+      `,
+
+      this.prisma.$queryRaw<Array<{ total: number | bigint }>>`
+        SELECT COUNT(*)::int AS total
+        FROM "ApprovalStepInstance" s
+        INNER JOIN "ApprovalRequest" ar ON ar.id = s."approvalRequestId"
+        INNER JOIN "Document" d ON d.id = ar."documentId"
+        INNER JOIN "Role" r ON r.id = s."approverRoleId"
+        WHERE s."status" = 'PENDING'::"ApprovalStepStatus"
+          AND s."stepOrder" = ar."currentStepOrder"
+          AND ar."status" = 'IN_PROGRESS'::"ApprovalRequestStatus"
+          AND d."deletedAt" IS NULL
+          AND r."code" = 'MANAGEMENT'
+          AND (
+            ar."revisionType" IS NOT NULL
+            OR s."assignedUserId" IS NULL
+            OR s."assignedUserId" = ${context.userId}::uuid
+          )
+          AND (
+            s."departmentScope" = 'ANY_DEPARTMENT'::"WorkflowDepartmentScope"
+            OR (
+              s."departmentScope" = 'DOCUMENT_DEPARTMENT'::"WorkflowDepartmentScope"
+              AND ${context.departmentId}::uuid IS NOT NULL
+              AND d."departmentId" = ${context.departmentId}::uuid
+            )
+            OR (
+              s."departmentScope" = 'SPECIFIC_DEPARTMENT'::"WorkflowDepartmentScope"
+              AND s."specificDepartmentId" = ${context.departmentId}::uuid
+            )
+          )
+      `,
+
+      this.prisma.signatureRequest.count({
+        where: {
+          managementReviewerId: context.userId,
+          managementReviewStatus: SignatureManagementReviewStatus.PENDING,
+          status: SignatureRequestStatus.PENDING_MANAGEMENT_REVIEW,
+        },
+      }),
+
+      this.prisma.signatureSigner.count({
+        where: {
+          signerUserId: context.userId,
+          status: 'PENDING',
+          signatureRequest: {
+            is: {
+              status: SignatureRequestStatus.IN_SIGNATURE,
+            },
+          },
+        },
+      }),
+
+      this.prisma.signatureRequest.count({
+        where: {
+          status: SignatureRequestStatus.PENDING_MANAGEMENT_REVIEW,
+          managementReviewStatus: SignatureManagementReviewStatus.PENDING,
+          document: {
+            deletedAt: null,
+          },
+        },
+      }),
+
+      this.prisma.document.findMany({
+        where: visibleDocumentWhere,
+        orderBy: {
+          updatedAt: 'desc',
+        },
+        take: 10,
+        select: {
+          id: true,
+          documentNumber: true,
+          title: true,
+          status: true,
+          classification: true,
+          workspaceType: true,
+          updatedAt: true,
+          documentType: {
+            select: {
+              name: true,
+            },
+          },
+          owner: {
+            select: {
+              fullName: true,
+            },
+          },
+          department: {
+            select: {
+              name: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const documentStatusMap = new Map(
+      documentStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+    const documentClassificationMap = new Map(
+      documentClassificationGroups.map((item) => [
+        item.classification,
+        item._count._all,
+      ]),
+    );
+    const documentWorkspaceMap = new Map(
+      documentWorkspaceGroups.map((item) => [
+        item.workspaceType,
+        item._count._all,
+      ]),
+    );
+    const documentDepartmentMap = new Map(
+      documentDepartmentGroups.map((item) => [
+        item.departmentId,
+        item._count._all,
+      ]),
+    );
+
+    const uploadTrendByMonth = new Map(
+      uploadTrendRows.map((row) => [row.month, Number(row.total)]),
+    );
+    const uploadTrend = monthRange.months.map((month) => ({
+      month,
+      total: uploadTrendByMonth.get(month) ?? 0,
+    }));
+
+    const approvalStatusMap = new Map(
+      approvalStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+    const totalApprovalRequests = approvalStatusGroups.reduce(
+      (total, item) => total + item._count._all,
+      0,
+    );
+
+    const approvalMonthlyByMonth = new Map<
+      string,
+      DepartmentReportApprovalMonthlyBucket
+    >(
+      monthRange.months.map((month) => [
+        month,
+        {
+          month,
+          submitted: 0,
+          approved: 0,
+          rejected: 0,
+          returned: 0,
+          cancelled: 0,
+        },
+      ]),
+    );
+    for (const row of approvalMonthlyRows) {
+      const bucket = approvalMonthlyByMonth.get(row.month);
+      if (!bucket) continue;
+
+      const total = Number(row.total);
+
+      if (row.kind === 'submitted') {
+        bucket.submitted += total;
+      } else if (row.kind === ApprovalRequestStatus.APPROVED) {
+        bucket.approved += total;
+      } else if (row.kind === ApprovalRequestStatus.REJECTED) {
+        bucket.rejected += total;
+      } else if (row.kind === ApprovalRequestStatus.RETURNED) {
+        bucket.returned += total;
+      } else if (row.kind === ApprovalRequestStatus.CANCELLED) {
+        bucket.cancelled += total;
+      }
+    }
+    const approvalMonthly = monthRange.months.map(
+      (month) =>
+        approvalMonthlyByMonth.get(month) ?? {
+          month,
+          submitted: 0,
+          approved: 0,
+          rejected: 0,
+          returned: 0,
+          cancelled: 0,
+        },
+    );
+
+    const signatureStatusMap = new Map(
+      signatureStatusGroups.map((item) => [item.status, item._count._all]),
+    );
+    const totalSignatureRequests = signatureStatusGroups.reduce(
+      (total, item) => total + item._count._all,
+      0,
+    );
+    const signaturesByStatus = Object.values(SignatureRequestStatus).map(
+      (status) => ({
+        status,
+        total: signatureStatusMap.get(status) ?? 0,
+      }),
+    );
+
+    const signatureManagementReviewMap = new Map(
+      signatureManagementReviewGroups.map((item) => [
+        item.managementReviewStatus,
+        item._count._all,
+      ]),
+    );
+    const managementReviewByStatus = Object.values(
+      SignatureManagementReviewStatus,
+    ).map((status) => ({
+      status,
+      total: signatureManagementReviewMap.get(status) ?? 0,
+    }));
+
+    const signatureMonthlyByMonth = new Map<
+      string,
+      DepartmentReportSignatureMonthlyBucket
+    >(
+      monthRange.months.map((month) => [
+        month,
+        { month, submitted: 0, completed: 0, cancelled: 0 },
+      ]),
+    );
+    for (const row of signatureMonthlyRows) {
+      const bucket = signatureMonthlyByMonth.get(row.month);
+      if (!bucket) continue;
+
+      const total = Number(row.total);
+
+      if (row.kind === 'submitted') {
+        bucket.submitted += total;
+      } else if (row.kind === 'completed') {
+        bucket.completed += total;
+      } else if (row.kind === 'cancelled') {
+        bucket.cancelled += total;
+      }
+    }
+    const signatureMonthly = monthRange.months.map(
+      (month) =>
+        signatureMonthlyByMonth.get(month) ?? {
+          month,
+          submitted: 0,
+          completed: 0,
+          cancelled: 0,
+        },
+    );
+
+    const enterprisePendingManagement = Number(
+      enterprisePendingManagementRows[0]?.total ?? 0,
+    );
+    const personalApprovalInbox = Number(
+      personalApprovalInboxRows[0]?.total ?? 0,
+    );
+    const personalManagementReviewTasks = managementReviewTaskCount;
+    const personalMySignatureTasks = mySignatureTaskCount;
+    const enterprisePendingManagementReview = pendingManagementReviewCount;
+
+    return {
+      overview: {
+        totalDocuments,
+        activeDocuments,
+        obsoleteDocuments,
+        pendingApprovals: enterprisePendingManagement,
+        pendingManagementReview: enterprisePendingManagementReview,
+        mySignatureTasks: personalMySignatureTasks,
+      },
+
+      documents: {
+        byStatus: Object.values(DocumentStatus).map((status) => ({
+          status,
+          total: documentStatusMap.get(status) ?? 0,
+        })),
+        byClassification: Object.values(DocumentClassification).map(
+          (classification) => ({
+            classification,
+            total: documentClassificationMap.get(classification) ?? 0,
+          }),
+        ),
+        byWorkspace: Object.values(DocumentWorkspaceType).map(
+          (workspaceType) => ({
+            workspaceType,
+            total: documentWorkspaceMap.get(workspaceType) ?? 0,
+          }),
+        ),
+        byDepartment: departments.map((department) => ({
+          departmentId: department.id,
+          code: department.code,
+          name: department.name,
+          total: documentDepartmentMap.get(department.id) ?? 0,
+        })),
+        uploadTrend,
+        recentDocuments,
+      },
+
+      approvals: {
+        total: totalApprovalRequests,
+        byStatus: Object.values(ApprovalRequestStatus).map((status) => ({
+          status,
+          total: approvalStatusMap.get(status) ?? 0,
+        })),
+        monthly: approvalMonthly,
+        pendingManagement: enterprisePendingManagement,
+      },
+
+      signatures: {
+        total: totalSignatureRequests,
+        byStatus: signaturesByStatus,
+        monthly: signatureMonthly,
+        managementReview: managementReviewByStatus,
+        pendingManagementReview: enterprisePendingManagementReview,
+      },
+
+      pendingTasks: {
+        approvalInbox: personalApprovalInbox,
+        managementReview: personalManagementReviewTasks,
+        signatureTasks: personalMySignatureTasks,
+        total:
+          personalApprovalInbox +
+          personalManagementReviewTasks +
+          personalMySignatureTasks,
+      },
     };
   }
 

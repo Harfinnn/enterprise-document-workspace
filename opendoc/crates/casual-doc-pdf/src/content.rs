@@ -312,7 +312,7 @@ impl<'a> Transcriber<'a> {
             }
             PaintItem::PushClip(rect) => {
                 out.op("q");
-                out.path_rect(*rect);
+                out.path_clip_rect(*rect);
                 out.op("W n");
                 out.clips += 1;
             }
@@ -1077,6 +1077,35 @@ impl Content {
         );
     }
 
+    /// Emits a clipping rectangle with coordinates clamped to a safe PDF range.
+    ///
+    /// Layout emits an "unbounded" vertical sentinel (`±1_000_000` twips =
+    /// `±50_000` pt) for unclipped text boxes (`text_box_clip`). Inside a
+    /// rotated `cm` transform (e.g. a `-45°` `wrap="none"` DrawingML
+    /// watermark), that extreme clip rectangle causes PDFium/Chromium to drop
+    /// the clipped content entirely. Edges already inside `[-4000, 4000]` pt
+    /// pass through unchanged.
+    fn path_clip_rect(&mut self, rect: Rect) {
+        const MAX_CLIP_COORD_PT: f32 = 4_000.0;
+        let (x, y, width, height) = self.rect_points(rect);
+        let x0 = x.clamp(-MAX_CLIP_COORD_PT, MAX_CLIP_COORD_PT);
+        let y0 = y.clamp(-MAX_CLIP_COORD_PT, MAX_CLIP_COORD_PT);
+        let x1 = (x + width).clamp(-MAX_CLIP_COORD_PT, MAX_CLIP_COORD_PT);
+        let y1 = (y + height).clamp(-MAX_CLIP_COORD_PT, MAX_CLIP_COORD_PT);
+        let clamped_w = (x1 - x0).max(0.0);
+        let clamped_h = (y1 - y0).max(0.0);
+        self.bytes.extend_from_slice(
+            format!(
+                "{} {} {} {} re\n",
+                num(x0),
+                num(y0),
+                num(clamped_w),
+                num(clamped_h)
+            )
+            .as_bytes(),
+        );
+    }
+
     fn path_ellipse(&mut self, rect: Rect) {
         let (x, y, width, height) = self.rect_points(rect);
         self.path_ellipse_points(x, y, width, height);
@@ -1734,6 +1763,35 @@ mod path_tests {
             cubic_operands(&out),
             vec![10.0, 80.0, 20.0, 80.0, 30.0, 100.0]
         );
+    }
+
+    #[test]
+    fn clip_rect_clamps_unbounded_vertical_sentinel_and_preserves_normal_rects() {
+        use casual_doc_layout::units::Size;
+        let mut content = Content {
+            bytes: Vec::new(),
+            height: 792.0,
+            clips: 0,
+        };
+        // Mirrors `text_box_clip` with `PAD = 1_000_000` twips on a rotated
+        // `-45°` `wrap="none"` DrawingML watermark textbox.
+        content.path_clip_rect(Rect::new(
+            Point::new(Twip(-1025), Twip(-992980)),
+            Size::new(Twip(14291), Twip(2_001_800)),
+        ));
+        let clamped = String::from_utf8(std::mem::take(&mut content.bytes)).expect("ascii");
+        assert_eq!(
+            clamped, "-51.25 -4000 714.55 8000 re\n",
+            "sentinel vertical clip must be clamped to safe PDF range while keeping horizontal bounds"
+        );
+
+        // Normal page-sized clip rect must pass through untouched.
+        content.path_clip_rect(Rect::new(
+            Point::new(Twip(1440), Twip(1440)),
+            Size::new(Twip(9360), Twip(12960)),
+        ));
+        let normal = String::from_utf8(content.bytes).expect("ascii");
+        assert_eq!(normal, "72 72 468 648 re\n");
     }
 
     #[test]

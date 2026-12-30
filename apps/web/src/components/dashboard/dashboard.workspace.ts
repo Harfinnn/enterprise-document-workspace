@@ -22,7 +22,7 @@ const workspaceConfig: Record<WorkspaceRole, WorkspaceRoleConfig> = {
       description: "Manage enterprise documents and document lifecycle.",
       role: "DOCUMENT_CONTROL",
     },
-    defaultMenu: "overview",
+    defaultMenu: "document-control-dashboard",
   },
 
   MANAGEMENT: {
@@ -32,7 +32,7 @@ const workspaceConfig: Record<WorkspaceRole, WorkspaceRoleConfig> = {
       description: "Executive overview, monitoring, and insights.",
       role: "MANAGEMENT",
     },
-    defaultMenu: "overview",
+    defaultMenu: "management-dashboard",
   },
 
   DEPARTMENT_HEAD: {
@@ -42,7 +42,7 @@ const workspaceConfig: Record<WorkspaceRole, WorkspaceRoleConfig> = {
       description: "Manage departmental documents and activities.",
       role: "DEPARTMENT_HEAD",
     },
-    defaultMenu: "overview",
+    defaultMenu: "department-dashboard",
   },
 
   USER: {

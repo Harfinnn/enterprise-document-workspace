@@ -39,6 +39,11 @@
 //!
 //!   An explicit size is used as given and never scaled — the author's
 //!   instruction outranks the fit.
+//! - **Multiple lines are one block.** A `\n` in the stamp's text starts a new
+//!   unwrapped line (`v:textpath@string` keeps it). Layout shapes every line,
+//!   sizes the block by its longest line and total line height, centres the
+//!   whole block on the page, and rotates it once — never line by line.
+//!   A single-line stamp keeps the original placement and fit exactly.
 //! - **Semitransparent is 50% alpha**, applied on top of the content's own. Word
 //!   writes `<v:fill opacity=".5"/>` for a semitransparent text watermark.
 //! - **Washout reuses the picture-opacity seam** rather than a second mechanism:
@@ -181,9 +186,55 @@ fn fitted_length(layout: WatermarkLayout, page_size: Size, aspect: f32) -> f32 {
     bound(w, cos, sin).min(bound(h, sin, cos))
 }
 
-/// Shapes the watermark's words and positions them centred on the page,
-/// unrotated — the rotation is the stamp's own transform, applied to the whole
-/// group, so the runs here are in ordinary page space.
+/// One shaped line of a watermark stamp, in stamp-local twips.
+struct WatermarkLine {
+    /// The line's shaped runs, with their baselines at `ascent` from the line top.
+    runs: Vec<GlyphRun>,
+    /// Total pen advance of the line's glyphs.
+    advance: Twip,
+    /// Typographic ascent (the baseline's offset from the line top).
+    ascent: Twip,
+    /// Typographic descent.
+    descent: Twip,
+    /// Vertical pitch this line occupies when stacked in the block.
+    height: Twip,
+}
+
+/// A shaped watermark block in stamp-local twips before page placement.
+struct WatermarkBlock {
+    /// The stamped lines, top to bottom.
+    lines: Vec<WatermarkLine>,
+    /// The longest line's advance — the block's width.
+    width: Twip,
+    /// The summed line heights — the block's height.
+    height: Twip,
+}
+
+impl WatermarkBlock {
+    /// Whether this block is the single-line stamp the original fit math pinned.
+    fn is_single_line(&self) -> bool {
+        self.lines.len() == 1
+    }
+
+    /// The vertical extent used for page fitting: a single line keeps Word's
+    /// glyph-height-over-advance ratio; a multi-line block uses its total block
+    /// height over its longest line.
+    fn fit_aspect(&self) -> f32 {
+        if self.width.raw() <= 0 {
+            return 0.0;
+        }
+        let height = if self.is_single_line() {
+            self.lines[0].ascent.raw() + self.lines[0].descent.raw()
+        } else {
+            self.height.raw()
+        };
+        height.max(0) as f32 / self.width.raw() as f32
+    }
+}
+
+/// Shapes the watermark's lines and positions them as one block centred on the
+/// page, unrotated — the rotation is the stamp's own transform applied to the
+/// whole group, so the runs here are in ordinary page space.
 fn resolve_text(
     text: &WatermarkText,
     watermark: &Watermark,
@@ -198,70 +249,150 @@ fn resolve_text(
         color[3] = (f32::from(color[3]) * SEMI_TRANSPARENT_ALPHA).round() as u8;
     }
 
-    // Auto size: measure once at a reference size, then scale. `size` is a font
-    // size, and a run's advance is linear in it, so one measurement is exact
-    // rather than an iteration toward a fit.
+    // Auto size: measure once at a reference size, then scale. Every line's
+    // advance and line height scale linearly with the font size, so one
+    // measurement of the whole block is exact rather than an iteration toward a
+    // fit.
     let size = match text.size_half_points {
         Some(half_points) => Twip(i32::try_from(half_points).unwrap_or(i32::MAX) * 10),
         None => {
-            let reference = shape_once(text, color, AUTO_FIT_REFERENCE, shaper)?;
-            let advance = reference.1.raw() as f32;
+            let reference = shape_block(text, color, AUTO_FIT_REFERENCE, shaper)?;
+            let advance = reference.width.raw() as f32;
             if advance <= 0.0 {
                 return None;
             }
-            // Glyph height per unit of advance: a stamp is a box, and its height
-            // turns into width and height on the page as much as its length does.
-            let aspect = reference.3.raw().max(0) as f32 / advance;
+            // The block's height per unit of its longest line: a stamp is a box,
+            // and its height turns into width and height on the page as much as
+            // its longest line does.
+            let aspect = reference.fit_aspect();
             let page_fit = fitted_length(watermark.layout, page_size, aspect) * AUTO_FIT_FRACTION;
             // Word's Auto is the shape box it measured from the text; the text
             // is stretched along it (`fitshape`). The page bound still applies,
             // so a box authored for a larger page cannot run off this one.
             //
-            // The box's own height is Word's glyph height (`fitshape` stretches
-            // the ink, not the line box, into it), so the box is bounded by the
-            // page with ITS aspect and no margin: a box that lies inside the
-            // page is used as authored. The line box would overstate it.
+            // A single-line box's height is Word's glyph height (`fitshape`
+            // stretches the ink, not the line box, into it), so it is bounded by
+            // the page with ITS aspect and no margin: a box that lies inside the
+            // page is used as authored. A multi-line block is bounded by the
+            // taller of its own aspect and the authored box's, so neither the
+            // box nor the real block can run off the page.
             let target = text.shape_box.map_or(page_fit, |shape_box| {
                 let width = shape_box.width_twips as f32;
                 let box_aspect = shape_box.height_twips as f32 / width;
-                width.min(fitted_length(watermark.layout, page_size, box_aspect))
+                let bound_aspect = if reference.is_single_line() {
+                    box_aspect
+                } else {
+                    box_aspect.max(aspect)
+                };
+                width.min(fitted_length(watermark.layout, page_size, bound_aspect))
             });
             Twip(((AUTO_FIT_REFERENCE.raw() as f32) * (target / advance)).round() as i32)
         }
     };
-    let (mut runs, advance, ascent) = {
-        let (runs, advance, ascent, _) = shape_once(text, color, size, shaper)?;
-        (runs, advance, ascent)
-    };
-    if runs.is_empty() {
+    let block = shape_block(text, color, size, shaper)?;
+    if block.width.raw() <= 0 || block.lines.iter().all(|line| line.runs.is_empty()) {
         return None;
     }
 
-    // Centre the shaped line on the page. The shaper placed the runs from the
-    // origin with their baselines at the line's ascent, so shifting by the
-    // difference puts the line's own box centre at the page's centre.
+    // Centre the shaped block on the page. Runs are in ordinary page space; the
+    // rotation is the stamp's own transform applied to the whole group.
     let centre = page_centre(page_size);
-    let dx = Twip(centre.x.raw() - advance.raw() / 2);
-    let dy = Twip(centre.y.raw() - ascent.raw() / 2);
-    for run in &mut runs {
-        run.origin = Point::new(
-            Twip(run.origin.x.raw() + dx.raw()),
-            Twip(run.origin.y.raw() + dy.raw()),
-        );
+    let mut runs = Vec::new();
+    if block.is_single_line() {
+        // Single-line stamps keep the original placement exactly: the shaper
+        // placed the runs with their baselines at the line's ascent, so shifting
+        // by the difference puts the line's own box centre at the page's centre.
+        let line = &block.lines[0];
+        let dx = Twip(centre.x.raw() - line.advance.raw() / 2);
+        let dy = Twip(centre.y.raw() - line.ascent.raw() / 2);
+        for run in &line.runs {
+            let mut placed = run.clone();
+            placed.origin = Point::new(
+                Twip(placed.origin.x.raw() + dx.raw()),
+                Twip(placed.origin.y.raw() + dy.raw()),
+            );
+            runs.push(placed);
+        }
+    } else {
+        // A multi-line block is centred by its longest line and its total line
+        // height; each line is centred horizontally within the block, and the
+        // lines stack top to bottom by their shaped line heights.
+        let block_left = Twip(centre.x.raw() - block.width.raw() / 2);
+        let mut line_top = Twip(centre.y.raw() - block.height.raw() / 2);
+        for line in &block.lines {
+            let line_left = Twip(block_left.raw() + (block.width.raw() - line.advance.raw()) / 2);
+            for run in &line.runs {
+                let mut placed = run.clone();
+                placed.origin = Point::new(
+                    Twip(run.origin.x.raw() + line_left.raw()),
+                    Twip(run.origin.y.raw() + line_top.raw()),
+                );
+                runs.push(placed);
+            }
+            line_top = Twip(line_top.raw() + line.height.raw());
+        }
     }
-    Some(runs)
+    (!runs.is_empty()).then_some(runs)
 }
 
-/// Shapes the watermark text at `size`, returning its runs, total advance, the
-/// line's ascent, and its glyph height (ascent plus descent).
-fn shape_once(
+/// Shapes every line of `text` at `size`. Each line is shaped unwrapped (a
+/// watermark line is however long it is; a wrapped stamp is not a thing Word
+/// produces), and the lines are stacked into one block.
+fn shape_block(
     text: &WatermarkText,
     color: [u8; 4],
     size: Twip,
     shaper: &dyn LineShaper,
-) -> Option<(Vec<GlyphRun>, Twip, Twip, Twip)> {
+) -> Option<WatermarkBlock> {
+    let texts = text.lines();
+    let mut shaped: Vec<Option<WatermarkLine>> = Vec::with_capacity(texts.len());
+    let mut canonical: Option<(Twip, Twip, Twip)> = None;
+    for line_text in &texts {
+        if line_text.is_empty() {
+            shaped.push(None);
+            continue;
+        }
+        let line = shape_line(text, line_text, color, size, shaper)?;
+        if canonical.is_none() {
+            canonical = Some((line.ascent, line.descent, line.height));
+        }
+        shaped.push(Some(line));
+    }
+    // An empty line carries no glyphs but still occupies a line's height; it
+    // borrows the first shaped line's metrics.
+    let (ascent, descent, height) = canonical?;
+    let mut lines = Vec::with_capacity(shaped.len());
+    let mut width = Twip::ZERO;
+    let mut total_height = Twip::ZERO;
+    for line in shaped {
+        let line = line.unwrap_or(WatermarkLine {
+            runs: Vec::new(),
+            advance: Twip::ZERO,
+            ascent,
+            descent,
+            height,
+        });
+        width = width.max(line.advance);
+        total_height = total_height + line.height;
+        lines.push(line);
+    }
+    Some(WatermarkBlock {
+        lines,
+        width,
+        height: total_height,
+    })
+}
+
+/// Shapes one unwrapped watermark line at `size`.
+fn shape_line(
+    text: &WatermarkText,
+    line_text: &str,
+    color: [u8; 4],
+    size: Twip,
+    shaper: &dyn LineShaper,
+) -> Option<WatermarkLine> {
     let styled = StyledRun {
-        text: text.text.as_str().into(),
+        text: line_text.into(),
         // The authored family, handed to the shaper so it resolves the face — and
         // its fallbacks, which is what lets a CJK watermark shape at all.
         requested_family: text.font.as_ref().map(|font| font.name.as_str().into()),
@@ -280,8 +411,6 @@ fn shape_once(
     };
     let node = NodeId::from_parts(1, 1).expect("1/1 is a valid node id");
     let range = ModelRange::new(ModelPos::new(node, 0), ModelPos::new(node, 0));
-    // Unwrapped: a watermark is one line however long, and a wrapped stamp is not
-    // a thing Word can produce either.
     let layout = shaper.shape_paragraph(&[styled], crate::tabs::unwrapped_constraints(), range);
     let line = layout.lines.first()?;
     let runs: Vec<GlyphRun> = line.runs.clone();
@@ -289,7 +418,16 @@ fn shape_once(
         .iter()
         .flat_map(|run| run.glyphs.iter())
         .fold(Twip::ZERO, |sum, glyph| sum + glyph.advance);
-    Some((runs, advance, line.ascent, line.ascent + line.descent))
+    Some(WatermarkLine {
+        runs,
+        advance,
+        ascent: line.ascent,
+        descent: line.descent,
+        // The line's glyph height — the same extent single-line stamps measured
+        // before — is what the block stacks and centres on. `line.height` can
+        // carry leading the stamp never paints.
+        height: line.ascent + line.descent,
+    })
 }
 
 /// The destination box for a picture watermark, centred on the page.

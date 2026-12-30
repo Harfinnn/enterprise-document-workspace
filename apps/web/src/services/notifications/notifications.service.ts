@@ -1,5 +1,30 @@
 import { API_URL, apiFetch } from "../api";
 
+export const SIGNATURE_NOTIFICATION_TYPES = [
+  "SIGNATURE_REQUEST_SUBMITTED",
+  "SIGNATURE_REQUEST_RETURNED",
+  "SIGNATURE_REQUEST_FORWARDED",
+  "SIGNATURE_REQUEST_DECISION",
+  "SIGNATURE_REQUEST_COMPLETED",
+  "SIGNATURE_REQUEST_CANCELLED",
+  "SIGNATURE_REQUEST_UPDATED",
+] as const;
+
+export const APPROVAL_NOTIFICATION_TYPES = [
+  "DOCUMENT_APPROVAL_REQUEST",
+  "DOCUMENT_APPROVAL_RESULT",
+] as const;
+
+export function isSignatureNotificationType(type?: string): boolean {
+  if (!type) return false;
+  return (SIGNATURE_NOTIFICATION_TYPES as readonly string[]).includes(type);
+}
+
+export function isApprovalNotificationType(type?: string): boolean {
+  if (!type) return false;
+  return (APPROVAL_NOTIFICATION_TYPES as readonly string[]).includes(type);
+}
+
 export interface NotificationItem {
   id: string;
   recipientId: string;
@@ -76,6 +101,10 @@ export const NotificationsService = {
 
   getApprovalUnreadCount() {
     return request<number>("/notifications/approval-unread-count");
+  },
+
+  getSignatureUnreadCount() {
+    return request<number>("/notifications/signature-unread-count");
   },
 };
 

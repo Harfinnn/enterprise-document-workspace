@@ -30,8 +30,8 @@ use casual_doc_model::v1::{
     SectionBoundary, SectionId, SectionType, ShapeStroke, StyleId, Symbol, TabAlignment, TabLeader,
     TabStop, Table, TableBorders, TableCell, TableLayout, TableRow, TableRowProperties, TextBox,
     TextBoxAutoFit, TextBoxBodyProperties, TextBoxHorizontalOverflow, TextBoxVerticalAnchor,
-    TextBoxVerticalOverflow, ThemeColorRef, VerticalAlignment, VerticalAnchor, VerticalPosition,
-    WrapMode,
+    TextBoxVerticalOverflow, TextBoxWrap, ThemeColorRef, VerticalAlignment, VerticalAnchor,
+    VerticalPosition, WrapMode,
 };
 // Separate `use` line to minimize import-block merge conflicts.
 use casual_doc_model::v1::{BarPosition, GroupPosition, LimitPosition};
@@ -377,6 +377,8 @@ struct FlowCtx<'a> {
     /// Recursive table-cell depth. A section grid is suppressed while this is
     /// non-zero unless the document's compatibility settings opt table lines in.
     table_depth: u16,
+    /// Whether the current text body keeps paragraphs unwrapped (`wrap="none"`).
+    no_wrap: bool,
     /// Page-derived exclusions from body floats that intersect top-level body
     /// paragraphs. `None` on the initial pagination and in running content.
     paragraph_float_exclusions: Option<&'a ParagraphFloatExclusions>,
@@ -572,6 +574,7 @@ pub fn build_galley_with_report_view(
         line_spacing_reduction: 0,
         line_grid: single_section_line_grid(document),
         table_depth: 0,
+        no_wrap: false,
         paragraph_float_exclusions: None,
         note_label: None,
         note_labels: None,
@@ -982,6 +985,7 @@ fn flow_body_into<S: GalleySink + ?Sized>(
         line_spacing_reduction: 0,
         line_grid,
         table_depth: 0,
+        no_wrap: false,
         paragraph_float_exclusions: exclusions,
         note_label: notes.label,
         note_labels: notes.labels,
@@ -1021,6 +1025,7 @@ pub fn flow_header_footer(
         100_000,
         0,
         NoteFlow::default(),
+        false,
     )
 }
 
@@ -1047,6 +1052,7 @@ pub(crate) fn flow_header_footer_labeled(
             label: None,
             labels: Some(labels),
         },
+        false,
     )
 }
 
@@ -1063,6 +1069,7 @@ fn flow_running_blocks(
     text_scale: u32,
     line_spacing_reduction: u32,
     notes: NoteFlow<'_>,
+    no_wrap: bool,
 ) -> Vec<BlockFragment> {
     let resolver = FontResolver::new();
     let mut report = FontResolutionReport::new();
@@ -1098,6 +1105,7 @@ fn flow_running_blocks(
         line_spacing_reduction,
         line_grid: None,
         table_depth: 0,
+        no_wrap,
         paragraph_float_exclusions: None,
         note_label: notes.label,
         note_labels: notes.labels,
@@ -1227,6 +1235,7 @@ pub(crate) fn build_galley_cached_labeled(
         line_spacing_reduction: 0,
         line_grid: single_section_line_grid(document),
         table_depth: 0,
+        no_wrap: false,
         paragraph_float_exclusions: None,
         note_label: notes.label,
         note_labels: notes.labels,
@@ -2252,7 +2261,9 @@ fn flow_paragraph(
     // Resolve the list marker (if any) before shaping: it advances the numbering
     // counter, may merge the level's indent into `props`, and adjusts the body's
     // first-line indent.
-    let (constraints, marker) = prepare_list_marker(paragraph.id, &mut props, width, ctx, shaper);
+    let (mut constraints, marker) =
+        prepare_list_marker(paragraph.id, &mut props, width, ctx, shaper);
+    constraints.no_wrap = ctx.no_wrap;
     let mut lines = shape_paragraph_items(
         shaper,
         &items,
@@ -3833,6 +3844,7 @@ fn block_intrinsic(
         line_spacing_reduction: ctx.line_spacing_reduction,
         line_grid: ctx.line_grid,
         table_depth: ctx.table_depth,
+        no_wrap: ctx.no_wrap,
         paragraph_float_exclusions: None,
         note_label: None,
         note_labels: None,
@@ -4791,6 +4803,7 @@ pub(crate) fn floating_chart_primitives(
         line_spacing_reduction: 0,
         line_grid: None,
         table_depth: 0,
+        no_wrap: false,
         paragraph_float_exclusions: None,
         note_label: notes.label,
         note_labels: notes.labels,
@@ -5427,6 +5440,7 @@ pub(crate) fn flow_anchored_text_box(
         text_scale,
         line_spacing_reduction,
         NoteFlow::default(),
+        properties.wrap == TextBoxWrap::None,
     );
     finish_text_box(blocks, outer_width, authored_height, insets, properties)
 }
@@ -5545,6 +5559,8 @@ fn finish_text_box(
         content_layout: TextBoxContentLayout {
             origin: Point::new(insets.left, clamp_twip(origin_y)),
             clip_horizontal: properties.horizontal_overflow == TextBoxHorizontalOverflow::Clip,
+            allow_horizontal_overflow: properties.wrap == TextBoxWrap::None
+                && properties.horizontal_overflow == TextBoxHorizontalOverflow::Overflow,
             clip_vertical: !matches!(
                 properties.vertical_overflow,
                 TextBoxVerticalOverflow::Overflow
@@ -8774,6 +8790,7 @@ fn line_constraints(
         line_exact,
         line_grid_pitch,
         first_line_indent,
+        no_wrap: false,
     }
 }
 
@@ -9429,6 +9446,7 @@ mod tests {
             line_spacing_reduction: 0,
             line_grid: None,
             table_depth: 0,
+            no_wrap: false,
             paragraph_float_exclusions: None,
             note_label: None,
             note_labels: None,
@@ -9492,6 +9510,7 @@ mod tests {
             line_spacing_reduction: 0,
             line_grid: None,
             table_depth: 0,
+            no_wrap: false,
             paragraph_float_exclusions: None,
             note_label: None,
             note_labels: None,
@@ -14069,6 +14088,7 @@ mod tests {
                 line_spacing_reduction: 0,
                 line_grid: None,
                 table_depth: 0,
+                no_wrap: false,
                 paragraph_float_exclusions: None,
                 note_label: None,
                 note_labels: None,

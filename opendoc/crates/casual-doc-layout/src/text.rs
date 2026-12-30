@@ -556,6 +556,10 @@ pub struct TextBoxContentLayout {
     pub origin: Point,
     /// Clip nested paint at the shape's horizontal bounds.
     pub clip_horizontal: bool,
+    /// Whether `wrap="none"` explicitly allows horizontal overflow past the
+    /// shape bounds (so the ordinary horizontal backstop clip is suspended).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_horizontal_overflow: bool,
     /// Clip nested paint at the shape's vertical bounds.
     pub clip_vertical: bool,
 }
@@ -943,6 +947,9 @@ pub struct LineConstraints {
     /// right (`w:ind@firstLine`), negative protrudes the first line to the left
     /// (`w:ind@hanging`). The shaper narrows/widens the first line accordingly.
     pub first_line_indent: Twip,
+    /// Whether the text must not wrap at `max_width` (`wps:bodyPr@wrap="none"`).
+    /// Alignment still uses `max_width` as the box width.
+    pub no_wrap: bool,
 }
 
 impl Default for LineConstraints {
@@ -958,6 +965,7 @@ impl Default for LineConstraints {
             line_exact: None,
             line_grid_pitch: None,
             first_line_indent: Twip::ZERO,
+            no_wrap: false,
         }
     }
 }

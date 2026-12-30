@@ -8,6 +8,7 @@ import {
   ForbiddenException,
   forwardRef,
   Inject,
+  Optional,
 } from '@nestjs/common';
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -19,6 +20,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
 
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationRecipientResolverService } from '../notifications/notification-recipient-resolver.service.js';
 import { TransactionalOutboxService } from '../signature-finalization/transactional-outbox.service.js';
 import { DocumentNormalizationService } from '../documents/document-normalization.service.js';
 import type { DocxSourceOrigin } from '../documents/document-normalization.service.js';
@@ -91,7 +93,46 @@ export class SignatureRequestService {
     private readonly signatureSignerQrPlacementService: SignatureSignerQrPlacementService,
     @Inject(forwardRef(() => SigningWorkingCopyService))
     private readonly signingWorkingCopyService: SigningWorkingCopyService,
+    @Optional()
+    private readonly recipientResolver?: NotificationRecipientResolverService,
   ) {}
+
+  private async resolveDocumentControlIds(): Promise<string[]> {
+    if (this.recipientResolver) {
+      return this.recipientResolver.resolveDocumentControlRecipients();
+    }
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        userRoles: { some: { role: { code: 'DOCUMENT_CONTROL' } } },
+      },
+      select: { id: true },
+    });
+    return [...new Set(users.map((user) => user.id))];
+  }
+
+  private async resolveAssignedDcOrFallbackIds(
+    reviewedById: string | null | undefined,
+  ): Promise<string[]> {
+    if (this.recipientResolver) {
+      return this.recipientResolver.resolveAssignedOrDocumentControlFallback(
+        reviewedById,
+      );
+    }
+    if (reviewedById) {
+      return [reviewedById];
+    }
+    return this.resolveDocumentControlIds();
+  }
+
+  private async resolveActiveRecipientIds(
+    userIds: Array<string | null | undefined>,
+  ): Promise<string[]> {
+    if (this.recipientResolver) {
+      return this.recipientResolver.resolveActiveUsers(userIds);
+    }
+    return [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  }
 
   private async getValidatedSourceVersion(
     documentId: string,
@@ -637,6 +678,27 @@ export class SignatureRequestService {
 
         return created;
       });
+
+      const dcRecipientIds = await this.resolveDocumentControlIds();
+      if (dcRecipientIds.length > 0) {
+        await this.notificationsService.createNotificationsMany(
+          dcRecipientIds.map((recipientId) => ({
+            recipientId,
+            type: 'SIGNATURE_REQUEST_SUBMITTED',
+            title: 'Pengajuan tanda tangan baru',
+            message: `Pengajuan baru ${request.requestNumber} telah dikirim dan menunggu review Document Control.`,
+            data: {
+              requestId: request.id,
+              requestNumber: request.requestNumber,
+              status: request.status,
+              documentId: request.documentId,
+              targetMenu: 'signature-management',
+              targetTab: 'incoming',
+            },
+            idempotencyKey: `sig:${request.id}:submitted:${recipientId}`,
+          })),
+        );
+      }
 
       return {
         message: 'Pengajuan tanda tangan berhasil dikirim.',
@@ -1645,19 +1707,38 @@ export class SignatureRequestService {
       };
     });
 
-    await this.notificationsService.createNotification({
-      recipientId: result.requesterId,
-      type: 'SIGNATURE_REQUEST_FORWARDED',
-      title: 'Pengajuan tanda tangan lolos review',
-      message: `Pengajuan ${result.requestNumber} telah lolos review Document Control dan menunggu pengaturan posisi tanda tangan.`,
-      data: {
-        requestId,
-        requestNumber: result.requestNumber,
-        status: result.status,
-        isReapproval: result.isReapproval,
-        signerUserIds: result.signerUserIds,
-      },
+    const forwardRecipients = await this.resolveActiveRecipientIds([
+      result.requesterId,
+      result.signerUserIds[0],
+    ]);
+
+    const managementReviewerId = result.signerUserIds[0];
+    const forwardNotifications = forwardRecipients.map((recipientId) => {
+      const isManagementReviewer = recipientId === managementReviewerId;
+      return {
+        recipientId,
+        type: 'SIGNATURE_REQUEST_FORWARDED' as const,
+        title: isManagementReviewer
+          ? 'Permintaan review Management baru'
+          : 'Pengajuan tanda tangan lolos review',
+        message: isManagementReviewer
+          ? `Pengajuan ${result.requestNumber} telah lolos review Document Control dan menunggu persetujuan Management Anda.`
+          : `Pengajuan ${result.requestNumber} telah lolos review Document Control dan menunggu review Management.`,
+        data: {
+          requestId,
+          requestNumber: result.requestNumber,
+          status: result.status,
+          isReapproval: result.isReapproval,
+          signerUserIds: result.signerUserIds,
+          targetMenu: 'signature-management',
+        },
+        idempotencyKey: `sig:${requestId}:forwarded:${recipientId}`,
+      };
     });
+
+    await this.notificationsService.createNotificationsMany(
+      forwardNotifications,
+    );
 
     return {
       message:
@@ -1864,6 +1945,33 @@ export class SignatureRequestService {
         },
       });
     });
+
+    if (updated) {
+      const dcRecipientIds = await this.resolveDocumentControlIds();
+      if (dcRecipientIds.length > 0) {
+        const resubmittedAtKey = updated.submittedAt
+          ? updated.submittedAt.toISOString()
+          : 'latest';
+
+        await this.notificationsService.createNotificationsMany(
+          dcRecipientIds.map((recipientId) => ({
+            recipientId,
+            type: 'SIGNATURE_REQUEST_SUBMITTED',
+            title: 'Perbaikan pengajuan dikirim ulang',
+            message: `Pengajuan ${updated.requestNumber} telah diperbaiki oleh pemohon dan menunggu review ulang Document Control.`,
+            data: {
+              requestId,
+              requestNumber: updated.requestNumber,
+              status: updated.status,
+              resubmitted: true,
+              targetMenu: 'signature-management',
+              targetTab: 'incoming',
+            },
+            idempotencyKey: `sig:${requestId}:resubmitted:${resubmittedAtKey}:${recipientId}`,
+          })),
+        );
+      }
+    }
 
     return {
       message: 'Perbaikan pengajuan berhasil dikirim ulang.',
@@ -3730,6 +3838,7 @@ export class SignatureRequestService {
         id: request.id,
         requestNumber: request.requestNumber,
         requesterId: request.requesterId,
+        reviewedById: request.reviewedById,
         status: nextStatus,
         managementReviewStatus: 'APPROVED' as const,
         managementReviewedAt: now,
@@ -3737,20 +3846,39 @@ export class SignatureRequestService {
       };
     });
 
-    await this.notificationsService.createNotification({
-      recipientId: result.requesterId,
-      type: 'SIGNATURE_REQUEST_DECISION',
-      title: 'Pengajuan disetujui Management',
-      message: isDocxWorkflow
-        ? `Pengajuan ${result.requestNumber} disetujui Management dan siap dikerjakan pada Signing Working Copy.`
-        : `Pengajuan ${result.requestNumber} telah disetujui Management dan akan dilanjutkan ke persiapan tanda tangan.`,
-      data: {
-        requestId,
-        requestNumber: result.requestNumber,
-        status: result.status,
-        managementReviewStatus: result.managementReviewStatus,
-      },
-    });
+    const approveDcIds = await this.resolveAssignedDcOrFallbackIds(
+      result.reviewedById,
+    );
+    const approveRecipientIds = await this.resolveActiveRecipientIds([
+      result.requesterId,
+      ...approveDcIds,
+    ]);
+
+    await this.notificationsService.createNotificationsMany(
+      approveRecipientIds.map((recipientId) => {
+        const isDc = approveDcIds.includes(recipientId);
+        return {
+          recipientId,
+          type: 'SIGNATURE_REQUEST_DECISION',
+          title: 'Pengajuan disetujui Management',
+          message: isDocxWorkflow
+            ? isDc
+              ? `Pengajuan ${result.requestNumber} disetujui Management dan siap diproses pada Signing Working Copy.`
+              : `Pengajuan ${result.requestNumber} disetujui Management dan siap dikerjakan pada Signing Working Copy.`
+            : isDc
+              ? `Pengajuan ${result.requestNumber} disetujui Management dan siap dilanjutkan ke penempatan tanda tangan.`
+              : `Pengajuan ${result.requestNumber} telah disetujui Management dan akan dilanjutkan ke persiapan tanda tangan.`,
+          data: {
+            requestId,
+            requestNumber: result.requestNumber,
+            status: result.status,
+            managementReviewStatus: result.managementReviewStatus,
+            targetMenu: 'signature-management',
+          },
+          idempotencyKey: `sig:${requestId}:mgmt-approved:${recipientId}`,
+        };
+      }),
+    );
 
     return {
       message: isDocxWorkflow
@@ -3785,6 +3913,7 @@ export class SignatureRequestService {
           id: true,
           requestNumber: true,
           requesterId: true,
+          reviewedById: true,
           status: true,
           managementReviewerId: true,
           managementReviewStatus: true,
@@ -3866,6 +3995,7 @@ export class SignatureRequestService {
         id: request.id,
         requestNumber: request.requestNumber,
         requesterId: request.requesterId,
+        reviewedById: request.reviewedById,
         status: 'NEEDS_CORRECTION' as const,
         managementReviewStatus: 'REQUEST_CORRECTION' as const,
         managementReviewedAt: now,
@@ -3873,18 +4003,30 @@ export class SignatureRequestService {
       };
     });
 
-    await this.notificationsService.createNotification({
-      recipientId: result.requesterId,
-      type: 'SIGNATURE_REQUEST_RETURNED',
-      title: 'Pengajuan perlu diperbaiki',
-      message: `Pengajuan ${result.requestNumber} dikembalikan Management untuk diperbaiki. Alasan: ${normalizedReason}`,
-      data: {
-        requestId,
-        requestNumber: result.requestNumber,
-        status: result.status,
-        reason: normalizedReason,
-      },
-    });
+    const correctionDcIds = await this.resolveAssignedDcOrFallbackIds(
+      result.reviewedById,
+    );
+    const correctionRecipientIds = await this.resolveActiveRecipientIds([
+      result.requesterId,
+      ...correctionDcIds,
+    ]);
+
+    await this.notificationsService.createNotificationsMany(
+      correctionRecipientIds.map((recipientId) => ({
+        recipientId,
+        type: 'SIGNATURE_REQUEST_RETURNED',
+        title: 'Pengajuan perlu diperbaiki',
+        message: `Pengajuan ${result.requestNumber} dikembalikan Management untuk diperbaiki. Alasan: ${normalizedReason}`,
+        data: {
+          requestId,
+          requestNumber: result.requestNumber,
+          status: result.status,
+          reason: normalizedReason,
+          targetMenu: 'signature-management',
+        },
+        idempotencyKey: `sig:${requestId}:mgmt-correction:${recipientId}`,
+      })),
+    );
 
     return {
       message: 'Pengajuan dikembalikan kepada pemohon untuk diperbaiki.',
@@ -3920,6 +4062,7 @@ export class SignatureRequestService {
           id: true,
           requestNumber: true,
           requesterId: true,
+          reviewedById: true,
           status: true,
           managementReviewerId: true,
           managementReviewStatus: true,
@@ -3986,6 +4129,7 @@ export class SignatureRequestService {
         id: request.id,
         requestNumber: request.requestNumber,
         requesterId: request.requesterId,
+        reviewedById: request.reviewedById,
         status: 'REJECTED' as const,
         managementReviewStatus: 'REJECTED' as const,
         managementReviewedAt: now,
@@ -3993,19 +4137,31 @@ export class SignatureRequestService {
       };
     });
 
-    await this.notificationsService.createNotification({
-      recipientId: result.requesterId,
-      type: 'SIGNATURE_REQUEST_DECISION',
-      title: 'Pengajuan ditolak Management',
-      message: `Pengajuan ${result.requestNumber} ditolak Management. Alasan: ${normalizedReason}`,
-      data: {
-        requestId,
-        requestNumber: result.requestNumber,
-        status: result.status,
-        managementReviewStatus: result.managementReviewStatus,
-        reason: normalizedReason,
-      },
-    });
+    const rejectMgmtDcIds = await this.resolveAssignedDcOrFallbackIds(
+      result.reviewedById,
+    );
+    const rejectMgmtRecipientIds = await this.resolveActiveRecipientIds([
+      result.requesterId,
+      ...rejectMgmtDcIds,
+    ]);
+
+    await this.notificationsService.createNotificationsMany(
+      rejectMgmtRecipientIds.map((recipientId) => ({
+        recipientId,
+        type: 'SIGNATURE_REQUEST_DECISION',
+        title: 'Pengajuan ditolak Management',
+        message: `Pengajuan ${result.requestNumber} ditolak Management. Alasan: ${normalizedReason}`,
+        data: {
+          requestId,
+          requestNumber: result.requestNumber,
+          status: result.status,
+          managementReviewStatus: result.managementReviewStatus,
+          reason: normalizedReason,
+          targetMenu: 'signature-management',
+        },
+        idempotencyKey: `sig:${requestId}:mgmt-rejected:${recipientId}`,
+      })),
+    );
 
     return {
       message: 'Pengajuan ditolak oleh Management.',
@@ -4709,6 +4865,7 @@ export class SignatureRequestService {
           id: true,
           requestNumber: true,
           requesterId: true,
+          reviewedById: true,
           status: true,
         },
       });
@@ -4785,12 +4942,21 @@ export class SignatureRequestService {
       return {
         requestNumber: request.requestNumber,
         requesterId: request.requesterId,
+        reviewedById: request.reviewedById,
       };
     });
 
-    await Promise.allSettled([
-      this.notificationsService.createNotification({
-        recipientId: result.requesterId,
+    const rejectSignerDcIds = await this.resolveAssignedDcOrFallbackIds(
+      result.reviewedById,
+    );
+    const rejectSignerRecipientIds = await this.resolveActiveRecipientIds([
+      result.requesterId,
+      ...rejectSignerDcIds,
+    ]);
+
+    await this.notificationsService.createNotificationsMany(
+      rejectSignerRecipientIds.map((recipientId) => ({
+        recipientId,
         type: 'SIGNATURE_REQUEST_DECISION',
         title: 'Pengajuan tanda tangan ditolak',
         message: `Pengajuan ${result.requestNumber} ditolak oleh signatory. Alasan: ${normalizedReason}`,
@@ -4798,9 +4964,12 @@ export class SignatureRequestService {
           requestId,
           requestNumber: result.requestNumber,
           status: 'REJECTED',
+          reason: normalizedReason,
+          targetMenu: 'signature-management',
         },
-      }),
-    ]);
+        idempotencyKey: `sig:${requestId}:signer-rejected:${recipientId}`,
+      })),
+    );
 
     return {
       message: 'Penolakan tanda tangan berhasil direkam.',

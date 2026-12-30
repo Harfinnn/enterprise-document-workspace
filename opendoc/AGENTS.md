@@ -4,7 +4,13 @@ These instructions apply to Codex, Claude Code, and any other coding agent worki
 
 ## Repository Boundary
 
-This repository is `/Users/sachin/Desktop/melp/services/opendoc`.
+OpenDoc is located at `opendoc/` within the EDW monorepo.
+
+The Git repository root is the EDW project root. OpenDoc is not a separate Git repository.
+
+All OpenDoc changes must respect the shared EDW working tree and root-level Git safety rules.
+
+Do not assume paths from previous developer environments are valid in this workspace.
 
 The sibling repository `/Users/sachin/Desktop/melp/services/docs` is reference material only. Do not modify it unless explicitly asked. Use it only for studying existing editor behavior, competitive implementation patterns, and migration lessons.
 

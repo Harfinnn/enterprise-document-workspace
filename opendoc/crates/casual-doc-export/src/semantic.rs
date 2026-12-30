@@ -81,11 +81,13 @@ use casual_doc_model::v1::{
     TableCell, TableCellProperties, TableFloatPosition, TableLayout, TableOverlap, TableProperties,
     TableRow, TableRowProperties, TableStyleOverride, TableStyleRegion, TableWidth, TableXAlign,
     TableYAlign, TextBox, TextBoxAutoFit, TextBoxBodyProperties, TextBoxHorizontalOverflow,
-    TextBoxVerticalAnchor, TextBoxVerticalOverflow, TextDirection, ThemeColorRef, ThemeFontRef,
-    VerticalAlign, VerticalAlignment, VerticalAnchor, VerticalMerge, VerticalPosition,
-    VerticalTextAlignment, WidthType, WordprocessingGroup, WrapMode, Zoom, ZoomMode,
+    TextBoxVerticalAnchor, TextBoxVerticalOverflow, TextBoxWrap, TextDirection, ThemeColorRef,
+    ThemeFontRef, VerticalAlign, VerticalAlignment, VerticalAnchor, VerticalMerge,
+    VerticalPosition, VerticalTextAlignment, WidthType, WordprocessingGroup, WrapMode, Zoom,
+    ZoomMode,
 };
 use quick_xml::Writer;
+use quick_xml::events::attributes::Attribute;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
@@ -627,6 +629,8 @@ struct Ctx<'a> {
     doc_pr_ids: &'a DocPrIds,
     /// The legacy VML sources this package writes back (`docs/08` ADR-072).
     legacy: &'a LegacyVmlWrites,
+    /// True while writing blocks inside a table cell (`w:tc`).
+    in_table_cell: bool,
 }
 
 /// The `wp:docPr/@id` counter for one written package (`109` FID-SH-05).
@@ -2358,6 +2362,7 @@ fn notes_xml(
         tokens: IdTokens::new(defs, available_media),
         doc_pr_ids,
         legacy,
+        in_table_cell: false,
     };
     let mut r = start(root);
     r.push_attribute(("xmlns:w", W_NS));
@@ -2409,6 +2414,7 @@ fn comments_xml(
         tokens: IdTokens::new(defs, available_media),
         doc_pr_ids,
         legacy,
+        in_table_cell: false,
     };
     let mut r = start("w:comments");
     r.push_attribute(("xmlns:w", W_NS));
@@ -2601,6 +2607,7 @@ fn header_footer_xml(
         tokens: IdTokens::new(defs, available_media),
         doc_pr_ids,
         legacy,
+        in_table_cell: false,
     };
     let mut r = start(root);
     r.push_attribute(("xmlns:w", W_NS));
@@ -2608,6 +2615,13 @@ fn header_footer_xml(
     // `xmlns:w14` so a content-control checkbox's `w14:checkbox` detail is
     // well-formed when a block sdt lives in a header/footer.
     r.push_attribute(("xmlns:w14", W14_NS));
+
+    // DrawingML namespaces used by inline and floating drawings in
+    // header/footer parts.
+    r.push_attribute(("xmlns:wp", WP_NS));
+    r.push_attribute(("xmlns:a", A_NS));
+    r.push_attribute(("xmlns:pic", PIC_NS));
+
     declare_fold_namespaces(&mut r);
     if watermark.is_some() {
         // `v`/`o` carry the watermark's VML shape. Declared only when a watermark
@@ -3031,12 +3045,13 @@ fn watermark_span_pt(layout: WatermarkLayout, page_size: PageSize) -> f64 {
 
 /// The shape box (width, height) in points for a text watermark.
 ///
-/// Auto size takes [`WATERMARK_AUTO_FIT_FRACTION`] of the span at Word's measured
-/// [`WATERMARK_AUTO_ASPECT`]; an explicit size is estimated from the glyph count
-/// (see [`WATERMARK_AVERAGE_ADVANCE_EM`] for why an estimate is the honest option
-/// here) and clamped to the same fraction of the span so an over-long string can
-/// never run off the page. A box the stamp was imported with
-/// (`WatermarkText::shape_box`) is written back unchanged.
+/// Auto size takes [`WATERMARK_AUTO_FIT_FRACTION`] of the span for the width and
+/// repeats Word's measured [`WATERMARK_AUTO_ASPECT`] height per line; an explicit
+/// size is estimated from the **longest line's** glyph count and the **total
+/// line height** of the stamp's lines (see [`WATERMARK_AVERAGE_ADVANCE_EM`] for
+/// why an estimate is the honest option here) and clamped to the same fraction
+/// of the span so an over-long line can never run off the page. A box the stamp
+/// was imported with (`WatermarkText::shape_box`) is written back unchanged.
 fn watermark_text_box_pt(
     text: &WatermarkText,
     layout: WatermarkLayout,
@@ -3051,15 +3066,22 @@ fn watermark_text_box_pt(
             f64::from(shape_box.height_twips) / TWIPS_PER_POINT,
         );
     }
+    let lines = text.lines();
+    let line_count = lines.len().max(1) as f64;
+    let longest_line = lines
+        .iter()
+        .map(|line| line.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(1) as f64;
     match text.size_half_points {
-        None => (span, span / WATERMARK_AUTO_ASPECT),
+        None => (span, (span / WATERMARK_AUTO_ASPECT * line_count).max(1.0)),
         Some(half_points) => {
             let size_pt = f64::from(half_points) / 2.0;
-            let glyphs = text.text.chars().count().max(1) as f64;
-            let width = (glyphs * size_pt * WATERMARK_AVERAGE_ADVANCE_EM).min(span);
+            let width = (longest_line * size_pt * WATERMARK_AVERAGE_ADVANCE_EM).min(span);
             (
                 width.max(1.0),
-                (size_pt * WATERMARK_LINE_HEIGHT_EM).max(1.0),
+                (size_pt * WATERMARK_LINE_HEIGHT_EM * line_count).max(1.0),
             )
         }
     }
@@ -3257,11 +3279,27 @@ fn write_watermark_text_shape(
         style.push_str(";font-style:italic");
     }
     path.push_attribute(("style", style.as_str()));
-    path.push_attribute(("string", strip_xml_forbidden(&text.text).as_ref()));
+    let string = watermark_string_attribute(&text.text);
+    path.push_attribute(Attribute::from((b"string".as_slice(), string.as_bytes())));
     w.write_event(Event::Empty(path)).map_err(pkg)?;
     w.write_event(Event::End(BytesEnd::new("v:shape")))
         .map_err(pkg)?;
     Ok(())
+}
+
+/// Escapes a watermark's `v:textpath@string` for an XML attribute, encoding each
+/// line break as `&#10;`.
+///
+/// XML attribute-value normalization turns a literal newline into a space, so a
+/// multi-line stamp would otherwise collapse back to one line when read. The
+/// value is escaped for XML first and the line break substituted afterwards so
+/// the `&` of the character reference is not itself escaped; writing the result
+/// as a raw attribute keeps quick-xml from escaping it a second time.
+fn watermark_string_attribute(text: &str) -> String {
+    let cleaned = strip_xml_forbidden(text);
+    let normalized = cleaned.replace("\r\n", "\n").replace('\r', "\n");
+    let escaped = quick_xml::escape::escape(normalized.as_str());
+    escaped.replace('\n', "&#10;")
 }
 
 /// Emits the `_x0000_t75` picture shapetype and the picture watermark shape.
@@ -4826,6 +4864,7 @@ fn document_xml(
         tokens: IdTokens::new(document.definitions(), available_media),
         doc_pr_ids,
         legacy,
+        in_table_cell: false,
     };
     for block in document.body() {
         write_block(&mut w, block, &mut ctx)?;
@@ -5939,9 +5978,12 @@ fn write_cell(
 ) -> Result<(), ExportError> {
     w.write_event(Event::Start(start("w:tc"))).map_err(pkg)?;
     write_cell_properties(w, &cell.properties)?;
+    let prev_in_table_cell = ctx.in_table_cell;
+    ctx.in_table_cell = true;
     for block in &cell.blocks {
         write_block(w, block, ctx)?;
     }
+    ctx.in_table_cell = prev_in_table_cell;
     w.write_event(Event::End(BytesEnd::new("w:tc")))
         .map_err(pkg)?;
     Ok(())
@@ -7311,6 +7353,7 @@ fn write_inline(
                     drawing.id,
                     ObjectName::GENERIC_PICTURE,
                 ),
+                ctx.in_table_cell,
             )?;
         }
         // An embedded object (chart / SmartArt diagram / OLE): the drawing wrapper
@@ -7848,8 +7891,34 @@ fn write_anchored_drawing(
     drawing: &AnchoredDrawing,
     hlink: Option<(&str, Option<&str>)>,
     label: ObjectLabel<'_>,
+    in_table_cell: bool,
 ) -> Result<(), ExportError> {
     let anchor = &drawing.anchor;
+    let (horizontal, vertical) = if in_table_cell {
+        // Inside `w:tc` with `layoutInCell="1"`, Word treats `relativeFrom="page"`
+        // with page-absolute offsets differently from OpenDoc, pushing the drawing
+        // out of the cell (e.g. above the table). Anchor it relative to the cell
+        // column and paragraph instead.
+        let horizontal = if anchor.horizontal.relative_from == HorizontalAnchor::Page {
+            AnchorHorizontal {
+                relative_from: HorizontalAnchor::Column,
+                position: HorizontalPosition::Offset(0),
+            }
+        } else {
+            anchor.horizontal
+        };
+        let vertical = if anchor.vertical.relative_from == VerticalAnchor::Page {
+            AnchorVertical {
+                relative_from: VerticalAnchor::Paragraph,
+                position: VerticalPosition::Offset(0),
+            }
+        } else {
+            anchor.vertical
+        };
+        (horizontal, vertical)
+    } else {
+        (anchor.horizontal, anchor.vertical)
+    };
     let (cx, cy) = (drawing.extent.width_emu, drawing.extent.height_emu);
     w.write_event(Event::Start(start("w:r"))).map_err(pkg)?;
     w.write_event(Event::Start(start("w:drawing")))
@@ -7876,8 +7945,8 @@ fn write_anchored_drawing(
     simple_pos.push_attribute(("x", "0"));
     simple_pos.push_attribute(("y", "0"));
     w.write_event(Event::Empty(simple_pos)).map_err(pkg)?;
-    write_position_h(w, &anchor.horizontal)?;
-    write_position_v(w, &anchor.vertical)?;
+    write_position_h(w, &horizontal)?;
+    write_position_v(w, &vertical)?;
     let mut extent = start("wp:extent");
     extent.push_attribute(("cx", cx.to_string().as_str()));
     extent.push_attribute(("cy", cy.to_string().as_str()));
@@ -9607,6 +9676,9 @@ fn write_text_box_body_properties(
     }
     if properties.horizontal_overflow == TextBoxHorizontalOverflow::Clip {
         body.push_attribute(("horzOverflow", "clip"));
+    }
+    if properties.wrap == TextBoxWrap::None {
+        body.push_attribute(("wrap", "none"));
     }
     match properties.vertical_overflow {
         TextBoxVerticalOverflow::Overflow => {}

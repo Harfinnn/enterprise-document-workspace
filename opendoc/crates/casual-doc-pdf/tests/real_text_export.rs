@@ -512,6 +512,129 @@ fn a_watermarked_document_exports_a_multiplied_stamp() {
     );
 }
 
+/// A multi-line watermark reaches the PDF as BOTH lines, inside the one
+/// multiplied rotation layer — the end-to-end half of the multi-line layout.
+#[test]
+fn a_two_line_watermark_exports_both_lines_into_the_pdf() {
+    use casual_doc_model::NodeId;
+    use casual_doc_model::v1::{
+        BlockNode, Definitions, Document, InlineNode, PageMargins, PageSize, Paragraph,
+        ParagraphProperties, Rgba, Run, RunProperties, SectionBoundary, SectionColumns, SectionId,
+        Watermark, WatermarkContent, WatermarkLayout, WatermarkText,
+    };
+
+    let node = |id: u64| NodeId::from_parts(id, 1).unwrap();
+    let mut definitions = Definitions::default();
+    definitions.sections.push(SectionBoundary {
+        id: SectionId::new(node(900)),
+        page_size: PageSize {
+            width_twips: 12_240,
+            height_twips: 15_840,
+        },
+        page_margins: PageMargins {
+            top_twips: 1_440,
+            bottom_twips: 1_440,
+            start_twips: 1_440,
+            end_twips: 1_440,
+            header_twips: None,
+            footer_twips: None,
+            gutter_twips: None,
+        },
+        columns: SectionColumns {
+            count: 1,
+            space_twips: None,
+            separator: None,
+            equal_width: None,
+            columns: Vec::new(),
+        },
+        headers: Vec::new(),
+        footers: Vec::new(),
+        section_type: None,
+        title_page: None,
+        vertical_alignment: None,
+        page_numbering: Default::default(),
+        doc_grid: Default::default(),
+        orientation: None,
+        paper_source: Default::default(),
+        page_borders: Default::default(),
+        line_numbering: Default::default(),
+        watermark: Some(Watermark {
+            content: WatermarkContent::Text(WatermarkText {
+                text: "CONTROLLED COPY\n{{DOWNLOADED_AT}}".to_owned(),
+                font: None,
+                size_half_points: None,
+                color: Rgba {
+                    r: 0xc0,
+                    g: 0xc0,
+                    b: 0xc0,
+                    a: 255,
+                },
+                bold: false,
+                italic: false,
+                shape_box: None,
+            }),
+            layout: WatermarkLayout::Diagonal,
+            semi_transparent: true,
+        }),
+        footnote_props: Default::default(),
+        endnote_props: Default::default(),
+        text_direction: None,
+        bidi: false,
+        section_change: None,
+    });
+    let document = Document::new(
+        node(1000),
+        vec![BlockNode::Paragraph(Paragraph {
+            id: node(1),
+            properties: ParagraphProperties::default().into(),
+            inlines: vec![InlineNode::Run(Run {
+                id: node(2),
+                properties: RunProperties::default().into(),
+                text: "Body text under the stamp.".to_owned(),
+            })],
+        })],
+        definitions,
+    )
+    .expect("valid document");
+
+    let export = export_document(
+        &document,
+        &MapMediaSource::new(),
+        &PdfExportOptions::default(),
+    )
+    .expect("export the multi-line watermarked document");
+    let pdf = inspect::parse(&export.bytes).expect("parse the export");
+    let text: String = pdf
+        .pages()
+        .iter()
+        .map(|page| pdf.page_contents(page).plain_text())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected in ["CONTROLLED COPY", "DOWNLOADED_AT"] {
+        assert!(
+            text.contains(expected),
+            "the exported PDF is missing the watermark line {expected:?}\n--- extracted ---\n{text}"
+        );
+    }
+
+    let streams: String = pdf
+        .pages()
+        .iter()
+        .filter_map(|page| pdf.get(page, "Contents"))
+        .map(|contents| pdf.resolve(contents))
+        .filter_map(|object| pdf.stream_data(object))
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .collect();
+    assert!(
+        streams.contains("/GSMultiply gs"),
+        "both lines paint inside the watermark's multiplied layer"
+    );
+    assert!(
+        streams.contains(" cm"),
+        "both lines turn with the watermark's single rotation transform"
+    );
+}
+
 #[test]
 fn a_watermark_layer_exports_with_a_multiply_blend_state() {
     use casual_doc_layout::display::{DisplayList, LayerBlend, PaintItem, ShapeTransform};

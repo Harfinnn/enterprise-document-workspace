@@ -656,6 +656,7 @@ export const SYSTEM_ROLES = [
       'watermark.template.set_default',
 
       'classification.read',
+      'audit.read',
     ],
   },
 

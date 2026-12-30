@@ -538,6 +538,12 @@ fn float_extent_inlines(
             }
             InlineNode::TextBox(text_box) if text_box.anchor.is_some() => {
                 let anchor = text_box.anchor.clone().expect("guarded");
+                // A behind-text text box (e.g. a rotated DrawingML watermark
+                // anchored to the page) paints behind the body and must not
+                // enlarge the header band or repaginate the document.
+                if anchor.behind_doc {
+                    continue;
+                }
                 let extent = text_box.extent.unwrap_or(Extent {
                     width_emu: 0,
                     height_emu: 0,
@@ -571,6 +577,13 @@ fn float_extent_inlines(
             }
             InlineNode::Group(group) => {
                 if let Some(anchor) = group.anchor.clone() {
+                    // Rotated DrawingML text boxes import as a group of one.
+                    // Like the TextBox branch above, a behind-text header float
+                    // is background furniture: it must not reserve header
+                    // height or alter pagination.
+                    if anchor.behind_doc {
+                        continue;
+                    }
                     let origin = resolve_anchor_rect(&anchor, group.extent, refs).origin;
                     let mapper = GroupMapper::root(group);
                     group_extent_children(group, origin, &mapper, bottom);
@@ -2050,10 +2063,11 @@ fn text_box_stroke(stroke: ShapeStroke) -> TextBoxStroke {
 }
 
 /// Finds the page and paragraph rectangle for a float's paragraph. Returns the
-/// first page whose placed fragments include that paragraph's node. The returned
-/// column box uses the top-level placed fragment's x/width, so a paragraph nested
-/// in a table still resolves `relativeFrom="column"` against its containing flow
-/// column rather than its cell. If the paragraph is not found (or unknown), the
+/// first page whose placed fragments include that paragraph's node. For a
+/// top-level paragraph, the returned column box uses the placed fragment's
+/// x/width; for a paragraph inside a table cell (`layoutInCell="1"`), it uses
+/// the cell's content box so `relativeFrom="column"` matches Microsoft Word and
+/// `setObjectAnchorPosition`. If the paragraph is not found (or unknown), the
 /// first page and the supplied section margin box are used.
 fn locate(
     layout: &PaginatedLayout,
@@ -2070,10 +2084,17 @@ fn locate(
                     placed.rect.size.width,
                     id,
                 ) {
-                    let column = Rect::new(
-                        Point::new(placed.rect.origin.x, fallback.origin.y),
-                        Size::new(placed.rect.size.width, fallback.size.height),
-                    );
+                    let column = if matches!(placed.fragment, BlockFragment::TableRow { .. }) {
+                        Rect::new(
+                            Point::new(rect.origin.x, fallback.origin.y),
+                            Size::new(rect.size.width, fallback.size.height),
+                        )
+                    } else {
+                        Rect::new(
+                            Point::new(placed.rect.origin.x, fallback.origin.y),
+                            Size::new(placed.rect.size.width, fallback.size.height),
+                        )
+                    };
                     return (index, rect, column);
                 }
             }
@@ -2106,6 +2127,102 @@ pub fn paragraph_anchor_box(layout: &PaginatedLayout, paragraph: NodeId) -> Opti
             ) {
                 return Some((index, rect));
             }
+        }
+    }
+    None
+}
+
+/// The target paragraph and cell-relative origins returned by [`table_cell_at_point`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TableCellAnchorTarget {
+    /// First paragraph inside the hit table cell.
+    pub paragraph: NodeId,
+    /// Page-local content origin (inside cell start margin) of the hit cell.
+    pub cell_content_origin: Point,
+    /// Page-local top-left origin of `paragraph`.
+    pub paragraph_origin: Point,
+}
+
+/// Returns the innermost table cell containing `point` on `page_index`, if any.
+///
+/// Mirrors the geometry in [`walk_paragraph_rects`] so hit-testing agrees with
+/// table cell composition (margins, cell spacing, vertical alignment, nested tables).
+#[must_use]
+pub fn table_cell_at_point(
+    layout: &PaginatedLayout,
+    page_index: usize,
+    point: Point,
+) -> Option<TableCellAnchorTarget> {
+    let page = layout.pages.get(page_index)?;
+    for placed in &page.placed {
+        if let Some(hit) = find_table_cell_at_point(&placed.fragment, placed.rect.origin, point) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+fn find_table_cell_at_point(
+    fragment: &BlockFragment,
+    origin: Point,
+    point: Point,
+) -> Option<TableCellAnchorTarget> {
+    let BlockFragment::TableRow { cells, .. } = fragment else {
+        return None;
+    };
+    let row_height = fragment.height();
+    for cell in cells {
+        let cell_left = origin.x + cell.x;
+        let cell_right = cell_left + cell.width;
+        let cell_top = origin.y + cell.cell_spacing.top;
+        let cell_height = cell.box_height(row_height);
+        let cell_bottom = cell_top + cell_height;
+        if point.x < cell_left
+            || point.x >= cell_right
+            || point.y < cell_top
+            || point.y >= cell_bottom
+        {
+            continue;
+        }
+
+        if let Some(turned) = cell.turned_content(Point::new(cell_left, cell_top)) {
+            for block in &cell.blocks {
+                if let BlockFragment::Paragraph { id, .. } = block {
+                    return Some(TableCellAnchorTarget {
+                        paragraph: *id,
+                        cell_content_origin: turned.frame.origin,
+                        paragraph_origin: turned.frame.origin,
+                    });
+                }
+            }
+            return None;
+        }
+
+        let content_origin = Point::new(
+            cell_left + cell.margins.start,
+            cell_top + cell.content_y_offset(cell_height),
+        );
+        let mut y = content_origin.y;
+        let mut first_paragraph = None;
+        for block in &cell.blocks {
+            if let Some(nested) =
+                find_table_cell_at_point(block, Point::new(content_origin.x, y), point)
+            {
+                return Some(nested);
+            }
+            if first_paragraph.is_none()
+                && let BlockFragment::Paragraph { id, .. } = block
+            {
+                first_paragraph = Some(TableCellAnchorTarget {
+                    paragraph: *id,
+                    cell_content_origin: content_origin,
+                    paragraph_origin: Point::new(content_origin.x, y),
+                });
+            }
+            y = y + block.height();
+        }
+        if first_paragraph.is_some() {
+            return first_paragraph;
         }
     }
     None

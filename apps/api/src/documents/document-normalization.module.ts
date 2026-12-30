@@ -10,6 +10,6 @@ import { DOCX_TO_PDF_CONVERTER, LibreOfficeDocxConverter } from './libreoffice-d
     LibreOfficeDocxConverter,
     { provide: DOCX_TO_PDF_CONVERTER, useExisting: LibreOfficeDocxConverter },
   ],
-  exports: [DocumentNormalizationService],
+  exports: [DocumentNormalizationService, DOCX_TO_PDF_CONVERTER],
 })
 export class DocumentNormalizationModule {}

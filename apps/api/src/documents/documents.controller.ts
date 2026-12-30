@@ -23,7 +23,9 @@ import { resolve } from 'node:path';
 import { DocumentsService } from './documents.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { PermissionsGuard } from '../auth/guards/permissions.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator.js';
+import { RequireRoles } from '../auth/decorators/roles.decorator.js';
 
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
@@ -1043,6 +1045,40 @@ export class DocumentsController {
     },
   ) {
     return this.documentsService.getDepartmentReports(req.user.id);
+  }
+
+  // =====================================================
+  // DOCUMENT CONTROL REPORTS - DOCUMENT CONTROL & SUPERADMIN
+  // =====================================================
+
+  @Get('document-control-reports')
+  @UseGuards(RolesGuard)
+  @RequireRoles('DOCUMENT_CONTROL', 'SUPERADMIN')
+  @RequirePermissions('document.read')
+  getDocumentControlReports(
+    @Req()
+    req: Request & {
+      user: { id: string };
+    },
+  ) {
+    return this.documentsService.getDocumentControlReports(req.user.id);
+  }
+
+  // =====================================================
+  // MANAGEMENT REPORTS - MANAGEMENT
+  // =====================================================
+
+  @Get('management-reports')
+  @UseGuards(RolesGuard)
+  @RequireRoles('MANAGEMENT')
+  @RequirePermissions('organizational-insights.read')
+  getManagementReports(
+    @Req()
+    req: Request & {
+      user: { id: string };
+    },
+  ) {
+    return this.documentsService.getManagementReports(req.user.id);
   }
 
   @Get('shared-with-me')

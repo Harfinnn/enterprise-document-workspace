@@ -722,6 +722,8 @@ pub enum WatermarkLayout {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WatermarkText {
     /// The words to stamp (non-empty, at most [`MAX_WATERMARK_TEXT_BYTES`]).
+    /// An authored line break (`\r\n`, `\n` or `\r`) separates lines of one
+    /// multi-line stamp; see [`WatermarkText::lines`].
     pub text: String,
     /// The face to stamp them in. `None` takes the document's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -746,6 +748,45 @@ pub struct WatermarkText {
     /// when no box was authored (a stamp made here); layout then fits the page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape_box: Option<WatermarkBox>,
+}
+
+impl WatermarkText {
+    /// The stamp's lines, split at an authored `\r\n`, `\n` or `\r`.
+    ///
+    /// A trailing line break does not add an empty trailing line, matching
+    /// `str::lines`, while an empty line between breaks is kept so a blank line
+    /// still occupies its height in the block. A single-line stamp yields one
+    /// entry. O(text length), bounded by [`MAX_WATERMARK_TEXT_BYTES`].
+    #[must_use]
+    pub fn lines(&self) -> Vec<&str> {
+        let mut lines = Vec::new();
+        let bytes = self.text.as_bytes();
+        let mut start = 0;
+        let mut index = 0;
+        while index < bytes.len() {
+            match bytes[index] {
+                b'\r' => {
+                    lines.push(&self.text[start..index]);
+                    index += if bytes.get(index + 1) == Some(&b'\n') {
+                        2
+                    } else {
+                        1
+                    };
+                    start = index;
+                }
+                b'\n' => {
+                    lines.push(&self.text[start..index]);
+                    index += 1;
+                    start = index;
+                }
+                _ => index += 1,
+            }
+        }
+        if start < bytes.len() || lines.is_empty() {
+            lines.push(&self.text[start..]);
+        }
+        lines
+    }
 }
 
 /// The longest side a watermark's authored shape box may have, in twips: the

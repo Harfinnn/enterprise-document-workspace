@@ -1333,6 +1333,17 @@ pub enum TextBoxHorizontalOverflow {
     Clip,
 }
 
+/// Text wrapping policy for a DrawingML text body (`wps:bodyPr@wrap`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextBoxWrap {
+    /// Wrap lines at the shape's inner width (schema default).
+    #[default]
+    Square,
+    /// Keep each paragraph on one unwrapped line, allowing horizontal overflow.
+    None,
+}
+
 /// Vertical overflow policy for a DrawingML text body.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1474,6 +1485,9 @@ pub struct TextBoxBodyProperties {
         skip_serializing_if = "is_default_text_box_horizontal_overflow"
     )]
     pub horizontal_overflow: TextBoxHorizontalOverflow,
+    /// Line wrapping policy (`wps:bodyPr@wrap`).
+    #[serde(default, skip_serializing_if = "is_default_text_box_wrap")]
+    pub wrap: TextBoxWrap,
     /// Vertical paint overflow.
     #[serde(default, skip_serializing_if = "is_default_text_box_vertical_overflow")]
     pub vertical_overflow: TextBoxVerticalOverflow,
@@ -1514,6 +1528,10 @@ fn is_default_text_box_anchor(value: &TextBoxVerticalAnchor) -> bool {
 
 fn is_default_text_box_horizontal_overflow(value: &TextBoxHorizontalOverflow) -> bool {
     *value == TextBoxHorizontalOverflow::default()
+}
+
+fn is_default_text_box_wrap(value: &TextBoxWrap) -> bool {
+    *value == TextBoxWrap::default()
 }
 
 fn is_default_text_box_vertical_overflow(value: &TextBoxVerticalOverflow) -> bool {

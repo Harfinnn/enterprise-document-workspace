@@ -55,7 +55,8 @@ export default function WatermarkPreview({ config }: WatermarkPreviewProps) {
             Live Preview
           </p>
           <p className="text-xs text-slate-500">
-            Penerapan: <span className="font-medium text-edw-navy">{pageModeLabel}</span>
+            Penerapan:{" "}
+            <span className="font-medium text-edw-navy">{pageModeLabel}</span>
           </p>
         </div>
         <span
@@ -109,13 +110,21 @@ export default function WatermarkPreview({ config }: WatermarkPreviewProps) {
             style={{
               fontFamily: config.style.fontFamily || "Arial",
               fontSize: `${scaledFontSize}px`,
+              fontWeight:
+                config.style.fontWeight === "bold"
+                  ? 700
+                  : config.style.fontWeight === "semibold"
+                    ? 600
+                    : config.style.fontWeight === "medium"
+                      ? 500
+                      : 400,
               color: config.style.color || "#64748B",
               opacity: Math.max(0, Math.min(1, config.style.opacity)),
               transform: `translate(${offsetX}px, ${offsetY}px) rotate(${config.style.rotation}deg)`,
               lineHeight: 1.2,
               wordBreak: "break-word",
             }}
-            className="max-w-full whitespace-pre-wrap font-medium"
+            className="max-w-full whitespace-pre-wrap"
           >
             {previewText}
           </span>

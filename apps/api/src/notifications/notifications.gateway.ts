@@ -19,10 +19,17 @@ interface JwtPayload {
   sub?: string;
 }
 
+export function parseNotificationCorsOrigins(raw?: string): string[] {
+  return (raw ?? 'http://localhost:5173,https://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 @WebSocketGateway({
   namespace: '/notifications',
   cors: {
-    origin: 'http://localhost:5173',
+    origin: parseNotificationCorsOrigins(process.env.CORS_ORIGINS),
     credentials: true,
   },
 })
@@ -41,6 +48,18 @@ export class NotificationsGateway
   ) {}
 
   afterInit(server: Namespace): void {
+    const allowedOrigins = this.getAllowedOrigins();
+    const serverWithOpts = server.server as unknown as
+      | { opts?: { cors?: { origin?: string[]; credentials?: boolean } } }
+      | undefined;
+
+    if (serverWithOpts?.opts) {
+      serverWithOpts.opts.cors = {
+        origin: allowedOrigins,
+        credentials: true,
+      };
+    }
+
     server.use((client, next) => {
       void this.authenticateClient(client)
         .then(() => next())
@@ -51,7 +70,15 @@ export class NotificationsGateway
         });
     });
 
-    this.logger.log('Notifications namespace initialized');
+    this.logger.log(
+      `Notifications namespace initialized (CORS origins: ${allowedOrigins.join(', ')})`,
+    );
+  }
+
+  getAllowedOrigins(): string[] {
+    return parseNotificationCorsOrigins(
+      this.configService.get<string>('CORS_ORIGINS'),
+    );
   }
 
   private async authenticateClient(client: Socket): Promise<void> {

@@ -64,4 +64,9 @@ export class NotificationsController {
   getApprovalUnreadCount(@Req() req: AuthenticatedRequest) {
     return this.notificationsService.getApprovalUnreadCount(req.user.id);
   }
+
+  @Get('signature-unread-count')
+  getSignatureUnreadCount(@Req() req: AuthenticatedRequest) {
+    return this.notificationsService.getSignatureUnreadCount(req.user.id);
+  }
 }

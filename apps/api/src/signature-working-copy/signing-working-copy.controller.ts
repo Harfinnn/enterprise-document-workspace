@@ -35,14 +35,18 @@ import { LockSigningWorkingCopyDto } from './dto/lock-signing-working-copy.dto.j
 
 const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PDF_MIME_TYPE = 'application/pdf';
 
-function encodeRfc5987Filename(rawFileName: string): string {
+function encodeRfc5987Filename(
+  rawFileName: string,
+  fallback = 'working-copy.docx',
+): string {
   const sanitized = rawFileName
     .replace(/[\r\n\0\x00-\x1f\x7f]/g, '')
     .replace(/[/\\]/g, '_')
     .trim();
 
-  const safeName = sanitized.length > 0 ? sanitized : 'working-copy.docx';
+  const safeName = sanitized.length > 0 ? sanitized : fallback;
 
   return encodeURIComponent(safeName).replace(
     /[!'()*]/g,
@@ -158,6 +162,37 @@ export class SigningWorkingCopyController {
       'X-Content-Type-Options': 'nosniff',
       'X-Working-Copy-Revision': String(result.revision),
       'X-Working-Copy-Checksum': result.checksumSha256,
+    });
+
+    return new StreamableFile(result.bytes);
+  }
+
+  @Get(':id/final-docx/pdf')
+  @RequirePermissions('document.download')
+  async getFinalPdf(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request & { user: { id: string } },
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const result = await this.signingWorkingCopyService.readFinalPdf(
+      id,
+      req.user.id,
+    );
+    const encodedFileName = encodeRfc5987Filename(
+      result.fileName,
+      'signed-document.pdf',
+    );
+
+    res.set({
+      'Content-Type': PDF_MIME_TYPE,
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodedFileName}`,
+      'Cache-Control': 'private, no-store, max-age=0',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Working-Copy-Revision': String(result.revision),
+      'X-Working-Copy-Checksum': result.checksumSha256,
+      'X-PDF-Page-Count': String(result.pageCount),
+      'X-PDF-SHA256': result.pdfChecksumSha256,
+      'X-PDF-DPI': String(result.dpi),
     });
 
     return new StreamableFile(result.bytes);

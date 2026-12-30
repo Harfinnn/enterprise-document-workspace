@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import JSZip from 'jszip';
 
 const DOCX_CONTENT_TYPE =
@@ -11,6 +12,17 @@ const WATERMARK_NAMESPACES: Record<string, string> = {
   wps: 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape',
   w14: 'http://schemas.microsoft.com/office/word/2010/wordml',
 };
+
+const SETTINGS_RELATIONSHIP_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings';
+
+const SETTINGS_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
+
+const WORD_MAIN_NAMESPACE =
+  'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+const PROTECTION_SPIN_COUNT = 100_000;
 
 const RELATIONSHIPS_NAMESPACE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -29,6 +41,7 @@ interface WatermarkConfig {
   style: {
     fontFamily: string;
     fontSize: number;
+    fontWeight?: 'regular' | 'medium' | 'semibold' | 'bold';
     color: string;
     opacity: number;
     rotation: number;
@@ -376,7 +389,9 @@ function createTimestampDrawing(timestamp: string, drawingId: number): string {
       <a:graphic>
         <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
           <wps:wsp>
-            <wps:cNvSpPr txBox="1"/>
+            <wps:cNvSpPr txBox="1">
+              <a:spLocks noSelect="1" noRot="1" noChangeAspect="1" noMove="1" noResize="1" noEditPoints="1" noAdjustHandles="1" noChangeArrowheads="1" noChangeShapeType="1" noTextEdit="1"/>
+            </wps:cNvSpPr>
             <wps:spPr>
               <a:xfrm>
                 <a:off x="0" y="0"/>
@@ -444,45 +459,34 @@ function createConfiguredWatermarkDrawing(
 
   const rotation = Math.round(config.style.rotation * 60000);
 
+  const boldProperty =
+    config.style.fontWeight === 'semibold' || config.style.fontWeight === 'bold'
+      ? '<w:b/>'
+      : '';
+
   // Dynamic watermark sizing
-  const pageWidth = 8.27 * EMU_PER_INCH; // A4 width
-  const pageHeight = 11.69 * EMU_PER_INCH; // A4 height
+  // Preserve the font size configured by the user.
+  // Allow the text box to extend beyond the page boundaries.
 
-  const rotationRad = (config.style.rotation * Math.PI) / 180;
-  const absCos = Math.abs(Math.cos(rotationRad));
-  const absSin = Math.abs(Math.sin(rotationRad));
+  const fontSize = Math.round(config.style.fontSize * 2);
 
-  // Estimate text width based on font size and character count.
-  const estimatedTextWidth =
-    text.length * (config.style.fontSize * 0.55) * 12700;
+  // Estimate text width using the configured font size.
+  const estimatedTextWidth = text.length * config.style.fontSize * 0.65 * 12700;
 
-  const estimatedTextHeight = config.style.fontSize * 1.5 * 12700;
-
-  // Available area after considering rotation.
-  const maxWidth =
-    (pageWidth * absCos + pageHeight * absSin) /
-    Math.max(absCos * absCos + absSin * absSin, 0.001);
-
-  const maxTextWidth = Math.max(
-    config.style.fontSize * 4 * 12700,
-    Math.min(estimatedTextWidth, maxWidth * 0.9),
+  // Add horizontal breathing room to prevent clipping.
+  const width = Math.max(
+    Math.round(estimatedTextWidth * 1.2),
+    Math.round(config.style.fontSize * 4 * 12700),
   );
 
-  const fittedFontSize = Math.max(
-    12,
-    Math.min(
-      config.style.fontSize,
-      (maxTextWidth / Math.max(estimatedTextWidth, 1)) * config.style.fontSize,
-    ),
-  );
+  // Give the text box enough vertical space.
+  const height = Math.round(config.style.fontSize * 2.5 * 12700);
 
-  const fontSize = Math.round(fittedFontSize * 2);
-
-  const width = Math.round(Math.min(maxTextWidth, pageWidth * 1.2));
-
-  const height = Math.round(
-    Math.max(estimatedTextHeight, fittedFontSize * 1.5 * 12700),
-  );
+  // Keep the anchor extent identical to the shape extent. Rotation lives on
+  // a:xfrm@rot and turns the text box about its centre; inflating wp:extent to
+  // an ad-hoc rotated bounding box shifts that centre in Word/OpenDoc.
+  const extentWidth = width;
+  const extentHeight = height;
 
   const horizontalOffset = Math.round(config.position.offsetX * 12700);
   const verticalOffset = Math.round(config.position.offsetY * 12700);
@@ -523,7 +527,7 @@ function createConfiguredWatermarkDrawing(
       <wp:positionV relativeFrom="page">
         ${verticalPosition}
       </wp:positionV>
-      <wp:extent cx="${width}" cy="${height}"/>
+      <wp:extent cx="${extentWidth}" cy="${extentHeight}"/>
       <wp:effectExtent l="0" t="0" r="0" b="0"/>
       <wp:wrapNone/>
       <wp:docPr
@@ -534,7 +538,9 @@ function createConfiguredWatermarkDrawing(
       <a:graphic>
         <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
           <wps:wsp>
-            <wps:cNvSpPr txBox="1"/>
+            <wps:cNvSpPr txBox="1">
+              <a:spLocks noSelect="1" noRot="1" noChangeAspect="1" noMove="1" noResize="1" noEditPoints="1" noAdjustHandles="1" noChangeArrowheads="1" noChangeShapeType="1" noTextEdit="1"/>
+            </wps:cNvSpPr>
             <wps:spPr>
               <a:xfrm rot="${rotation}">
                 <a:off x="0" y="0"/>
@@ -548,6 +554,7 @@ function createConfiguredWatermarkDrawing(
                 <a:noFill/>
               </a:ln>
             </wps:spPr>
+
             <wps:txbx>
               <w:txbxContent>
                 <w:p>
@@ -561,6 +568,7 @@ function createConfiguredWatermarkDrawing(
                       <w:rFonts
                         w:ascii="${escapeXml(config.style.fontFamily)}"
                         w:hAnsi="${escapeXml(config.style.fontFamily)}"/>
+                      ${boldProperty}
                       <w:sz w:val="${fontSize}"/>
                       <w:color w:val="${color}"/>
                     </w:rPr>
@@ -573,6 +581,8 @@ function createConfiguredWatermarkDrawing(
               rot="0"
               vert="horz"
               wrap="none"
+              horzOverflow="overflow"
+              vertOverflow="overflow"
               lIns="0"
               tIns="0"
               rIns="0"
@@ -584,6 +594,172 @@ function createConfiguredWatermarkDrawing(
     </wp:anchor>
   </w:drawing>
 </w:r>`;
+}
+
+function getNextPermissionId(documentXml: string): number {
+  const ids = [...documentXml.matchAll(/<w:permStart\b[^>]*\bw:id="(\d+)"/g)]
+    .map((match) => Number(match[1]))
+    .filter(Number.isSafeInteger);
+
+  return ids.length > 0 ? Math.max(...ids) + 1 : 0;
+}
+
+/**
+ * Generates an ECMA-376 Part 1 §17.15.1.29 `w:documentProtection` element
+ * using SHA-512 (`cryptAlgorithmSid="14"`).
+ *
+ * Uses a cryptographically random per-document secret so no static password
+ * is embedded in source code or shared across documents.
+ */
+function buildDocumentProtectionXml(): string {
+  const password = randomBytes(24).toString('base64url');
+  const salt = randomBytes(16);
+  const passwordBytes = Buffer.from(password, 'utf16le');
+
+  let hash = createHash('sha512')
+    .update(Buffer.concat([salt, passwordBytes]))
+    .digest();
+
+  const iterator = Buffer.allocUnsafe(4);
+  for (let i = 0; i < PROTECTION_SPIN_COUNT; i++) {
+    iterator.writeUInt32LE(i, 0);
+    hash = createHash('sha512')
+      .update(Buffer.concat([hash, iterator]))
+      .digest();
+  }
+
+  return (
+    `<w:documentProtection` +
+    ` w:edit="readOnly"` +
+    ` w:enforcement="1"` +
+    ` w:cryptProviderType="rsaAES"` +
+    ` w:cryptAlgorithmClass="hash"` +
+    ` w:cryptAlgorithmType="typeAny"` +
+    ` w:cryptAlgorithmSid="14"` +
+    ` w:cryptSpinCount="${PROTECTION_SPIN_COUNT}"` +
+    ` w:hash="${hash.toString('base64')}"` +
+    ` w:salt="${salt.toString('base64')}"/>`
+  );
+}
+
+function addSettingsRelationship(
+  relationshipsXml: string,
+  relationshipId: string,
+): string {
+  if (relationshipsXml.includes(`Type="${SETTINGS_RELATIONSHIP_TYPE}"`)) {
+    return relationshipsXml;
+  }
+
+  const relationship =
+    `<Relationship Id="${relationshipId}" ` +
+    `Type="${SETTINGS_RELATIONSHIP_TYPE}" ` +
+    `Target="settings.xml"/>`;
+
+  const closingIndex = relationshipsXml.lastIndexOf('</Relationships>');
+  if (closingIndex < 0) {
+    throw new Error('DOCX document relationships tidak valid.');
+  }
+
+  return (
+    relationshipsXml.slice(0, closingIndex) +
+    relationship +
+    relationshipsXml.slice(closingIndex)
+  );
+}
+
+function addSettingsContentType(contentTypesXml: string): string {
+  if (contentTypesXml.includes('PartName="/word/settings.xml"')) {
+    return contentTypesXml;
+  }
+
+  const override =
+    `<Override PartName="/word/settings.xml" ` +
+    `ContentType="${SETTINGS_CONTENT_TYPE}"/>`;
+
+  const closingIndex = contentTypesXml.lastIndexOf('</Types>');
+  if (closingIndex < 0) {
+    throw new Error('Invalid [Content_Types].xml: missing closing Types tag.');
+  }
+
+  return (
+    contentTypesXml.slice(0, closingIndex) +
+    override +
+    contentTypesXml.slice(closingIndex)
+  );
+}
+
+async function applyDocumentProtectionToSettings(
+  zip: JSZip,
+  relationshipsXml: string,
+  contentTypesXml: string,
+): Promise<{ relationshipsXml: string; contentTypesXml: string }> {
+  const protectionXml = buildDocumentProtectionXml();
+  const settingsPath = 'word/settings.xml';
+  const existingSettings = zip.file(settingsPath);
+
+  if (existingSettings) {
+    let settingsXml = await existingSettings.async('string');
+    settingsXml = settingsXml.replace(
+      /<w:documentProtection\b[^>]*\/>|<w:documentProtection\b[^>]*>[\s\S]*?<\/w:documentProtection>/g,
+      '',
+    );
+    const closingIndex = settingsXml.lastIndexOf('</w:settings>');
+    if (closingIndex < 0) {
+      throw new Error('Struktur DOCX settings.xml tidak valid.');
+    }
+    settingsXml =
+      settingsXml.slice(0, closingIndex) +
+      protectionXml +
+      settingsXml.slice(closingIndex);
+    zip.file(settingsPath, settingsXml);
+  } else {
+    const settingsXml =
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<w:settings xmlns:w="${WORD_MAIN_NAMESPACE}">` +
+      protectionXml +
+      `</w:settings>`;
+    zip.file(settingsPath, settingsXml);
+  }
+
+  const relId = getNextRelationshipId(relationshipsXml);
+  return {
+    relationshipsXml: addSettingsRelationship(relationshipsXml, relId),
+    contentTypesXml: addSettingsContentType(contentTypesXml),
+  };
+}
+
+/**
+ * Wraps the editable body content with `w:permStart`/`w:permEnd`
+ * (`w:edGrp="everyone"`). For `mode: 'all'`, `permEnd` is placed before the
+ * trailing `<w:sectPr>` so every paragraph and table stays editable while
+ * headers remain locked. For `mode: 'last'`, `permEndBeforeIndex` places
+ * `permEnd` immediately before the watermark `<w:r>`.
+ */
+function wrapEditableRange(
+  documentXml: string,
+  permEndBeforeIndex: number,
+): string {
+  const bodyOpenMatch = /<w:body\b[^>]*>/.exec(documentXml);
+  if (!bodyOpenMatch) {
+    throw new Error('DOCX tidak memiliki elemen w:body.');
+  }
+
+  const permStartIndex = bodyOpenMatch.index + bodyOpenMatch[0].length;
+  if (permEndBeforeIndex < permStartIndex) {
+    throw new Error('Posisi editable range DOCX tidak valid.');
+  }
+
+  const permId = getNextPermissionId(documentXml);
+  const permStart = `<w:permStart w:id="${permId}" w:edGrp="everyone"/>`;
+  const permEnd = `<w:permEnd w:id="${permId}"/>`;
+
+  return (
+    documentXml.slice(0, permStartIndex) +
+    permStart +
+    documentXml.slice(permStartIndex, permEndBeforeIndex) +
+    permEnd +
+    documentXml.slice(permEndBeforeIndex)
+  );
 }
 
 async function getNextPackageDrawingId(zip: JSZip): Promise<number> {
@@ -618,6 +794,7 @@ export class DocxCompletionWatermarkService {
     originalBytes: Buffer,
     completedAt: Date,
     config: WatermarkConfig,
+    downloadedAt: Date = new Date(),
   ): Promise<Buffer> {
     if (!Buffer.isBuffer(originalBytes) || originalBytes.length === 0) {
       throw new Error('DOCX tidak valid atau kosong.');
@@ -626,8 +803,6 @@ export class DocxCompletionWatermarkService {
     if (config.pages.mode === 'selected') {
       throw new Error('Watermark untuk halaman tertentu belum didukung.');
     }
-
-    const downloadedAt = new Date();
 
     const text = resolveWatermarkText(
       config.content.text,
@@ -647,17 +822,32 @@ export class DocxCompletionWatermarkService {
     const drawingIdStart = await getNextPackageDrawingId(zip);
     let nextDrawingId = drawingIdStart;
 
-    // Mode LAST: pertahankan mekanisme penyisipan pada paragraf terakhir.
+    // Mode LAST: sisipkan watermark pada paragraf terakhir.
     if (config.pages.mode === 'last') {
+      const relationshipsPath = 'word/_rels/document.xml.rels';
+      const contentTypesPath = '[Content_Types].xml';
+
+      const relationshipsPart = zip.file(relationshipsPath);
+      const contentTypesPart = zip.file(contentTypesPath);
+
+      if (!relationshipsPart || !contentTypesPart) {
+        throw new Error(
+          'DOCX tidak memiliki document relationships atau Content Types.',
+        );
+      }
+
+      // Tambahkan namespace terlebih dahulu karena proses ini
+      // dapat mengubah panjang documentXml.
+      for (const [prefix, namespace] of Object.entries(WATERMARK_NAMESPACES)) {
+        documentXml = ensureXmlNamespace(documentXml, prefix, namespace);
+      }
+
+      // Hitung posisi setelah seluruh perubahan namespace selesai.
       const bodyEnd = documentXml.lastIndexOf('</w:body>');
       const paragraphEnd = documentXml.lastIndexOf('</w:p>', bodyEnd);
 
       if (bodyEnd < 0 || paragraphEnd < 0) {
         throw new Error('Tidak dapat menemukan paragraf terakhir pada DOCX.');
-      }
-
-      for (const [prefix, namespace] of Object.entries(WATERMARK_NAMESPACES)) {
-        documentXml = ensureXmlNamespace(documentXml, prefix, namespace);
       }
 
       const drawing = createConfiguredWatermarkDrawing(
@@ -671,7 +861,19 @@ export class DocxCompletionWatermarkService {
         drawing +
         documentXml.slice(paragraphEnd);
 
+      // Editable range berakhir tepat sebelum run watermark sehingga isi
+      // dokumen tetap dapat diedit normal sementara objek watermark terkunci.
+      documentXml = wrapEditableRange(documentXml, paragraphEnd);
+
+      const protectedMeta = await applyDocumentProtectionToSettings(
+        zip,
+        await relationshipsPart.async('string'),
+        await contentTypesPart.async('string'),
+      );
+
       zip.file('word/document.xml', documentXml);
+      zip.file(relationshipsPath, protectedMeta.relationshipsXml);
+      zip.file(contentTypesPath, protectedMeta.contentTypesXml);
 
       return zip.generateAsync({
         type: 'nodebuffer',
@@ -844,9 +1046,22 @@ export class DocxCompletionWatermarkService {
       () => updatedSections[sectionIndex++],
     );
 
+    // Bungkus seluruh isi body sebagai editable range agar header watermark
+    // tetap terkunci sementara konten utama dokumen dapat diedit normal.
+    const bodyEnd = documentXml.lastIndexOf('</w:body>');
+    const lastSectPr = documentXml.lastIndexOf('<w:sectPr', bodyEnd);
+    const permEndBeforeIndex = lastSectPr >= 0 ? lastSectPr : bodyEnd;
+    documentXml = wrapEditableRange(documentXml, permEndBeforeIndex);
+
+    const protectedMeta = await applyDocumentProtectionToSettings(
+      zip,
+      relationshipsXml,
+      contentTypesXml,
+    );
+
     zip.file('word/document.xml', documentXml);
-    zip.file(relationshipsPath, relationshipsXml);
-    zip.file(contentTypesPath, contentTypesXml);
+    zip.file(relationshipsPath, protectedMeta.relationshipsXml);
+    zip.file(contentTypesPath, protectedMeta.contentTypesXml);
 
     return zip.generateAsync({
       type: 'nodebuffer',

@@ -13,7 +13,7 @@ use std::io::{Cursor, Read};
 use casual_doc_export::export_document;
 use casual_doc_import::{ImportConfig, ImportMode, import_main_document_xml, import_package};
 use casual_doc_model::v1::{
-    Document, GroupChild, InlineNode, TextBoxBodyProperties, TextBoxVerticalText,
+    Document, GroupChild, InlineNode, TextBoxBodyProperties, TextBoxVerticalText, TextBoxWrap,
 };
 use casual_doc_ooxml::{DocxPackage, PackageLimits};
 
@@ -108,4 +108,63 @@ fn word_text_box_rotation_and_direction_survive_a_round_trip() {
     )
     .unwrap();
     assert_eq!(census(&reopened.document), EXPECTED, "read back");
+}
+
+fn first_turned_body_properties(document: &Document) -> &TextBoxBodyProperties {
+    let casual_doc_model::v1::BlockNode::Paragraph(paragraph) = &document.body()[0] else {
+        panic!("one paragraph");
+    };
+    for inline in &paragraph.inlines {
+        if let InlineNode::Group(group) = inline {
+            for child in &group.children {
+                if let GroupChild::TextBox(text_box) = child {
+                    return &text_box.body_properties;
+                }
+            }
+        }
+    }
+    panic!("a turned text box");
+}
+
+#[test]
+fn wrap_none_survives_a_round_trip() {
+    let xml = format!(
+        r#"<w:document xmlns:w="urn:w" xmlns:wp="urn:wp" xmlns:a="urn:a" xmlns:wps="urn:wps"><w:body><w:p>{}</w:p></w:body></w:document>"#,
+        word_text_box(9, r#" rot="-5400000""#, r#"rot="0" vert="horz""#)
+            .replace("wrap=\"square\"", "wrap=\"none\"")
+    );
+    let imported = import_main_document_xml(xml.as_bytes(), ImportConfig::default()).unwrap();
+    assert_eq!(
+        first_turned_body_properties(&imported.document).wrap,
+        TextBoxWrap::None,
+        "wrap=none is imported"
+    );
+
+    let export = export_document(&imported.document, &BTreeMap::new()).expect("exports");
+    let mut archive = zip::ZipArchive::new(Cursor::new(export.bytes.clone())).unwrap();
+    let mut exported_xml = String::new();
+    archive
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut exported_xml)
+        .unwrap();
+    assert!(
+        exported_xml.contains("wrap=\"none\""),
+        "wrap=none is exported: {exported_xml}"
+    );
+
+    let mut package = DocxPackage::open(&export.bytes, PackageLimits::default()).unwrap();
+    let reopened = import_package(
+        &mut package,
+        ImportConfig {
+            mode: ImportMode::Semantic,
+            ..ImportConfig::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        first_turned_body_properties(&reopened.document).wrap,
+        TextBoxWrap::None,
+        "wrap=none survives reopening"
+    );
 }

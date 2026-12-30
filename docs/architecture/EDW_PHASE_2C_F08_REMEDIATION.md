@@ -16,20 +16,20 @@ This is a reviewed snapshot, not automatic proof that a business policy is corre
 
 ## Inventory result
 
-The test discovered 11 controller classes and 115 HTTP handlers through the `AppModule` module-import graph. All 115 had one corresponding manifest entry and passed the metadata/classification comparison. Route categories:
+The current test discovers 20 controller classes and 184 HTTP handlers through the `AppModule` module-import graph. All 184 have one corresponding manifest entry and pass the metadata/classification comparison. Route categories:
 
 | Classification | Routes |
 | --- | ---: |
 | `PUBLIC` | 1 |
 | `PUBLIC_CREDENTIAL` | 1 |
-| `PUBLIC_THROTTLED` | 2 |
+| `PUBLIC_THROTTLED` | 4 |
 | `TOKEN_CHALLENGE` | 7 |
-| `JWT_SELF_SERVICE` | 10 |
+| `JWT_SELF_SERVICE` | 15 |
 | `JWT_ROLE_ONLY` | 4 |
-| `JWT_PERMISSION_ONLY` | 8 |
-| `JWT_ROLE_AND_PERMISSION` | 30 |
-| `JWT_PERMISSION_AND_RESOURCE_POLICY` | 52 |
-| **Total** | **115** |
+| `JWT_PERMISSION_ONLY` | 36 |
+| `JWT_ROLE_AND_PERMISSION` | 41 |
+| `JWT_PERMISSION_AND_RESOURCE_POLICY` | 75 |
+| **Total** | **184** |
 
 The explicit global guard inventory contains only `ThrottlerGuard`; authentication remains route/controller scoped. Existing guard behavior and route policies remain intact.
 
@@ -40,6 +40,13 @@ The explicit global guard inventory contains only `ThrottlerGuard`; authenticati
 - `docs/architecture/EDW_PHASE_2C_REMEDIATION_STATUS.md` — current F-08 status and remaining verification notes.
 
 No controller, guard, role/permission policy, database mapping, seed, reconciliation, or migration was changed.
+
+## Reconciliation (2026-12-28)
+
+- The route-policy completeness test named above was absent from the working tree before this reconciliation; it has been restored at `apps/api/test/authorization-policy-completeness.spec.ts`.
+- `ROUTE_POLICY_MANIFEST` was updated with 13 routes previously not covered: 2 `DocumentsController`, 1 `SignatureRequestController`, 3 `SigningWorkingCopyController`, and 7 `WatermarkController` routes. No controller, guard, role/permission policy, RBAC baseline, database mapping, seed, reconciliation, or migration was changed.
+- Current validation: targeted route-policy test 7/7 passed; API unit tests 17/17 passed (3 test files); `oxlint --type-aware src/ test/` reported 0 errors with 12 pre-existing warnings outside the restored test; `nest build` passed.
+- The earlier validation figures in this document were not re-executed in this working tree and are retained as historical context.
 
 ## Validation
 
@@ -54,7 +61,7 @@ No controller, guard, role/permission policy, database mapping, seed, reconcilia
 ## Residual risks and verification
 
 - The test checks Nest module metadata reachable from `AppModule`, not a live HTTP application instance. E2E route execution remains subject to the sandbox loopback restriction.
-- Resource policy labels are explicit audit notes, not automated verification of ownership, department, sharing, or workflow enforcement. Existing targeted tests cover selected F-01–F-07 behaviors, not every resource policy on all 115 endpoints.
+- Resource policy labels are explicit audit notes, not automated verification of ownership, department, sharing, or workflow enforcement. Existing targeted tests cover selected F-01–F-07 behaviors, not every resource policy on all 184 endpoints.
 - Classification and rationale require human review when a route changes; the snapshot can preserve a mistaken policy if updated without scrutiny.
 - This work does not verify active database role-permission mappings or the previously deferred PostgreSQL concurrency behavior for F-02.
 

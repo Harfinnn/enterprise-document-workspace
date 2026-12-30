@@ -6649,6 +6649,32 @@ fn word_text_watermark_is_lifted_onto_the_section_with_its_values() {
 }
 
 #[test]
+fn a_multi_line_watermark_string_keeps_its_line_breaks() {
+    // A `v:textpath@string` may carry real line breaks (VML renders `\n` as a
+    // second line). The model keeps them, normalizing CRLF and bare CR to `\n`,
+    // while every other control character still folds to a space so no control
+    // codepoint reaches the shaper.
+    let header = br##"<w:hdr xmlns:w="urn:w" xmlns:v="urn:v"><w:p><w:r><w:pict>
+        <v:shape id="PowerPlusWaterMarkObject1" type="#_x0000_t136" style="position:absolute;rotation:315" fillcolor="#c0c0c0">
+            <v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="CONTROLLED COPY&#10;{{DOWNLOADED_AT}}"/>
+        </v:shape>
+    </w:pict></w:r></w:p></w:hdr>"##;
+    let import = import_with_header_footer(&document_with_header("rId2"), &[("rId2", header)], &[]);
+    let text = watermark_text(&import);
+    assert_eq!(text.text, "CONTROLLED COPY\n{{DOWNLOADED_AT}}");
+    assert_eq!(text.lines(), vec!["CONTROLLED COPY", "{{DOWNLOADED_AT}}"]);
+
+    let normalized = br##"<w:hdr xmlns:w="urn:w" xmlns:v="urn:v"><w:p><w:r><w:pict>
+        <v:shape id="PowerPlusWaterMarkObject1" type="#_x0000_t136" style="position:absolute;rotation:315" fillcolor="#c0c0c0">
+            <v:textpath style="font-size:1pt" string="ONE&#13;&#10;TWO&#9;THREE"/>
+        </v:shape>
+    </w:pict></w:r></w:p></w:hdr>"##;
+    let import =
+        import_with_header_footer(&document_with_header("rId2"), &[("rId2", normalized)], &[]);
+    assert_eq!(watermark_text(&import).text, "ONE\nTWO THREE");
+}
+
+#[test]
 fn the_lifted_watermark_does_not_also_remain_on_the_float_layer() {
     let import = import_with_header_footer(
         &document_with_header("rId2"),

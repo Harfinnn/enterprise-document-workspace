@@ -13,3 +13,5 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+apps/api/storage/*
+!apps/api/storage/.gitkeep

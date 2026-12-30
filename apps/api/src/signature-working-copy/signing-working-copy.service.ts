@@ -27,6 +27,9 @@ import {
 
 import { SignatureRequestService } from '../signature/signature-request.service.js';
 import { DocxCompletionWatermarkService } from './docx-completion-watermark.service.js';
+import { PdfWatermarkFlattenerService } from './pdf-watermark-flattener.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationRecipientResolverService } from '../notifications/notification-recipient-resolver.service.js';
 
 interface InitializeSigningWorkingCopyInput {
   signatureRequestId: string;
@@ -48,6 +51,12 @@ interface SaveSigningRevisionInput {
 
 function sha256Hex(value: Buffer | string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function toPdfFileName(docxFileName: string): string {
+  const trimmed = docxFileName?.trim();
+  if (!trimmed) return 'signed-document.pdf';
+  return `${trimmed.replace(/\.docx$/i, '')}.pdf`;
 }
 
 interface SignatureRequestAccess {
@@ -117,9 +126,14 @@ export class SigningWorkingCopyService {
     private readonly storage: SigningWorkingCopyStorageService,
     private readonly qrVerifier: SignatureQrDocxVerifierService,
     private readonly completionWatermark: DocxCompletionWatermarkService,
+    private readonly pdfWatermarkFlattener: PdfWatermarkFlattenerService,
     @Optional()
     @Inject(forwardRef(() => SignatureRequestService))
     private readonly signatureRequestService?: SignatureRequestAccess,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly recipientResolver?: NotificationRecipientResolverService,
   ) {}
 
   async initializeFromSourceVersion(input: InitializeSigningWorkingCopyInput) {
@@ -470,6 +484,82 @@ export class SigningWorkingCopyService {
   }
 
   async readFinalDocx(signatureRequestId: string, actorUserId: string) {
+    const finalDocx = await this.buildFinalDocxDownload(
+      signatureRequestId,
+      actorUserId,
+    );
+
+    await this.auditLogService.log({
+      actorUserId,
+      action: 'SIGNATURE_FINAL_DOCX_DOWNLOADED',
+      entityType: 'SignatureRequest',
+      entityId: signatureRequestId,
+      metadata: {
+        workspaceId: finalDocx.workspace.id,
+        revision: finalDocx.revision.revision,
+        checksumSha256: finalDocx.revision.checksumSha256,
+        completedAt: finalDocx.completedAt.toISOString(),
+        watermarkApplied: true,
+        watermarkSource: finalDocx.watermarkSource,
+        watermarkTemplateId: finalDocx.resolvedTemplateId,
+        watermarkTemplateVersion: finalDocx.resolvedTemplateVersion,
+      },
+    });
+
+    return {
+      ...finalDocx.revision,
+      bytes: finalDocx.downloadBytes,
+      fileSize: finalDocx.downloadBytes.length.toString(),
+    };
+  }
+
+  async readFinalPdf(signatureRequestId: string, actorUserId: string) {
+    const finalDocx = await this.buildFinalDocxDownload(
+      signatureRequestId,
+      actorUserId,
+    );
+    const flattened = await this.pdfWatermarkFlattener.convertAndFlattenDocx(
+      finalDocx.downloadBytes,
+      { dpi: 300 },
+    );
+
+    await this.auditLogService.log({
+      actorUserId,
+      action: 'SIGNATURE_FINAL_PDF_DOWNLOADED',
+      entityType: 'SignatureRequest',
+      entityId: signatureRequestId,
+      metadata: {
+        workspaceId: finalDocx.workspace.id,
+        revision: finalDocx.revision.revision,
+        checksumSha256: finalDocx.revision.checksumSha256,
+        completedAt: finalDocx.completedAt.toISOString(),
+        watermarkApplied: true,
+        watermarkSource: finalDocx.watermarkSource,
+        watermarkTemplateId: finalDocx.resolvedTemplateId,
+        watermarkTemplateVersion: finalDocx.resolvedTemplateVersion,
+        pdfChecksumSha256: flattened.checksumSha256,
+        pdfPageCount: flattened.pageCount,
+        pdfDpi: flattened.dpi,
+        pdfFileSize: flattened.pdfBytes.length.toString(),
+      },
+    });
+
+    return {
+      ...finalDocx.revision,
+      bytes: flattened.pdfBytes,
+      fileName: toPdfFileName(finalDocx.revision.fileName),
+      mimeType: flattened.mimeType,
+      fileSize: flattened.pdfBytes.length.toString(),
+      pageCount: flattened.pageCount,
+      dpi: flattened.dpi,
+      pdfChecksumSha256: flattened.checksumSha256,
+    };
+  }
+
+  private async buildFinalDocxDownload(
+    signatureRequestId: string,
+    actorUserId: string,
+  ) {
     await this.assertAuthorizedWorkspaceRequest(
       signatureRequestId,
       actorUserId,
@@ -495,20 +585,46 @@ export class SigningWorkingCopyService {
       throw new ConflictException('Waktu penyelesaian dokumen tidak tersedia.');
     }
 
-    // Ambil konfigurasi master watermark terbaru saat download.
-    const activeWatermarkTemplate =
-      await this.prisma.watermarkTemplate.findFirst({
-        where: {
-          isDefault: true,
-          isActive: true,
-        },
+    // Prioritaskan snapshot watermark saat completion agar dokumen final
+    // konsisten meskipun template master berubah setelah dokumen selesai.
+    const watermarkSnapshot =
+      await this.prisma.signatureWatermarkSnapshot.findUnique({
+        where: { signatureRequestId },
         select: {
-          id: true,
-          name: true,
-          version: true,
-          config: true,
+          templateId: true,
+          templateVersion: true,
+          configSnapshot: true,
         },
       });
+
+    const activeWatermarkTemplate = watermarkSnapshot
+      ? null
+      : await this.prisma.watermarkTemplate.findFirst({
+          where: {
+            isDefault: true,
+            isActive: true,
+          },
+          select: {
+            id: true,
+            name: true,
+            version: true,
+            config: true,
+          },
+        });
+
+    const resolvedWatermarkConfig =
+      watermarkSnapshot?.configSnapshot ?? activeWatermarkTemplate?.config;
+    const resolvedTemplateId =
+      watermarkSnapshot?.templateId ?? activeWatermarkTemplate?.id ?? null;
+    const resolvedTemplateVersion =
+      watermarkSnapshot?.templateVersion ??
+      activeWatermarkTemplate?.version ??
+      null;
+    const watermarkSource = watermarkSnapshot
+      ? 'snapshot'
+      : activeWatermarkTemplate
+        ? 'active_default'
+        : 'fallback_timestamp';
 
     const workspace = await this.prisma.signatureWorkingCopy.findUnique({
       where: { signatureRequestId },
@@ -531,7 +647,7 @@ export class SigningWorkingCopyService {
       isCurrentPointerRead: true,
     });
 
-    const watermarkConfig = activeWatermarkTemplate?.config as
+    const watermarkConfig = resolvedWatermarkConfig as
       | {
           pages?: {
             mode?: string;
@@ -539,10 +655,11 @@ export class SigningWorkingCopyService {
         }
       | undefined;
 
+    const downloadedAt = new Date();
     let downloadBytes: Buffer;
 
     if (!watermarkConfig) {
-      // Fallback jika belum ada template default aktif.
+      // Fallback jika belum ada snapshot maupun template default aktif.
       downloadBytes = await this.completionWatermark.addCompletionTimestamp(
         revision.bytes,
         request.completedAt,
@@ -554,9 +671,10 @@ export class SigningWorkingCopyService {
       downloadBytes = await this.completionWatermark.addConfiguredWatermark(
         revision.bytes,
         request.completedAt,
-        activeWatermarkTemplate!.config as unknown as Parameters<
+        resolvedWatermarkConfig as unknown as Parameters<
           typeof this.completionWatermark.addConfiguredWatermark
         >[2],
+        downloadedAt,
       );
     } else if (watermarkConfig.pages?.mode === 'selected') {
       throw new ConflictException(
@@ -566,26 +684,15 @@ export class SigningWorkingCopyService {
       throw new ConflictException('Mode watermark tidak didukung renderer.');
     }
 
-    await this.auditLogService.log({
-      actorUserId,
-      action: 'SIGNATURE_FINAL_DOCX_DOWNLOADED',
-      entityType: 'SignatureRequest',
-      entityId: signatureRequestId,
-      metadata: {
-        workspaceId: workspace.id,
-        revision: revision.revision,
-        checksumSha256: revision.checksumSha256,
-        completedAt: request.completedAt.toISOString(),
-        watermarkApplied: true,
-        watermarkTemplateId: activeWatermarkTemplate?.id ?? null,
-        watermarkTemplateVersion: activeWatermarkTemplate?.version ?? null,
-      },
-    });
-
     return {
-      ...revision,
-      bytes: downloadBytes,
-      fileSize: downloadBytes.length.toString(),
+      workspace,
+      revision,
+      downloadBytes,
+      downloadedAt,
+      completedAt: request.completedAt,
+      watermarkSource,
+      resolvedTemplateId,
+      resolvedTemplateVersion,
     };
   }
 
@@ -1519,11 +1626,17 @@ export class SigningWorkingCopyService {
 
     const lockedAt = new Date();
 
-    return this.prisma.$transaction(async (tx) => {
+    const lockResult = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "SignatureRequest" WHERE id = ${signatureRequestId}::uuid FOR UPDATE`;
       const lockedRequest = await tx.signatureRequest.findUnique({
         where: { id: signatureRequestId },
-        select: { id: true, status: true, reviewedById: true },
+        select: {
+          id: true,
+          requestNumber: true,
+          requesterId: true,
+          status: true,
+          reviewedById: true,
+        },
       });
       const lockedSignerRows = await tx.signatureSigner.findMany({
         where: {
@@ -1607,8 +1720,13 @@ export class SigningWorkingCopyService {
           signatureRequestId,
           revision: current.revision,
           checksumSha256: current.checksumSha256,
-          status: 'LOCKED',
+          status: 'LOCKED' as const,
           alreadyLocked: true,
+          completedNow: lockedRequest.status === 'IN_SIGNATURE',
+          requestNumber: lockedRequest.requestNumber,
+          requesterId: lockedRequest.requesterId,
+          reviewedById: lockedRequest.reviewedById,
+          signerUserIds: lockedSignerRows.map((row) => row.signerUserId),
         };
       }
 
@@ -1714,10 +1832,70 @@ export class SigningWorkingCopyService {
         signatureRequestId,
         revision: expectedRevision,
         checksumSha256: current.checksumSha256,
-        status: 'LOCKED',
+        status: 'LOCKED' as const,
         lockedAt,
+        completedNow: true,
+        requestNumber: lockedRequest.requestNumber,
+        requesterId: lockedRequest.requesterId,
+        reviewedById: lockedRequest.reviewedById,
+        signerUserIds: lockedSignerRows.map((row) => row.signerUserId),
       };
     });
+
+    if (lockResult.completedNow && this.notificationsService) {
+      try {
+        const recipients = this.recipientResolver
+          ? await this.recipientResolver.resolveCompletionRecipients({
+              requesterId: lockResult.requesterId,
+              reviewedById: lockResult.reviewedById,
+              signerUserIds: lockResult.signerUserIds,
+            })
+          : [
+              ...new Set(
+                [
+                  lockResult.requesterId,
+                  lockResult.reviewedById,
+                  ...lockResult.signerUserIds,
+                ].filter((id): id is string => Boolean(id)),
+              ),
+            ];
+
+        if (recipients.length > 0) {
+          await this.notificationsService.createNotificationsMany(
+            recipients.map((recipientId) => ({
+              recipientId,
+              type: 'SIGNATURE_REQUEST_COMPLETED',
+              title: 'Penandatanganan selesai',
+              message: `Dokumen ${lockResult.requestNumber} telah selesai ditandatangani oleh seluruh penandatangan.`,
+              data: {
+                requestId: signatureRequestId,
+                requestNumber: lockResult.requestNumber,
+                status: 'COMPLETED',
+                targetMenu: 'signature-management',
+              },
+              idempotencyKey: `sig:${signatureRequestId}:completed:${recipientId}`,
+            })),
+          );
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Gagal mengirim notifikasi completion untuk request ${signatureRequestId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    return {
+      workspaceId: lockResult.workspaceId,
+      signatureRequestId: lockResult.signatureRequestId,
+      revision: lockResult.revision,
+      checksumSha256: lockResult.checksumSha256,
+      status: lockResult.status,
+      ...('alreadyLocked' in lockResult
+        ? { alreadyLocked: lockResult.alreadyLocked }
+        : { lockedAt: lockResult.lockedAt }),
+    };
   }
 
   async assertSignerQrReady(

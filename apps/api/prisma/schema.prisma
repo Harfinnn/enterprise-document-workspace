@@ -1378,9 +1378,10 @@ model Notification {
   recipientId String           @db.Uuid
   type        NotificationType
 
-  title   String
-  message String
-  data    Json?
+  title          String
+  message        String
+  data           Json?
+  idempotencyKey String? @unique
 
   readAt    DateTime?
   createdAt DateTime  @default(now())
@@ -1389,6 +1390,7 @@ model Notification {
 
   @@index([recipientId, createdAt])
   @@index([recipientId, readAt])
+  @@index([recipientId, type, readAt])
 }
 
 model SignatureRequestProposedSigner {

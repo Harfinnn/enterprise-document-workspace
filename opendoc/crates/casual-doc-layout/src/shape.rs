@@ -22,7 +22,7 @@ use fontique::{Blob, FontInfoOverride, Script};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, IndentOptions,
     InlineBox, InlineBoxKind, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
-    YieldData,
+    TextWrapMode, YieldData,
 };
 
 use crate::font_registry::FontRegistry;
@@ -1173,6 +1173,9 @@ impl ParleyShaper {
         // Feed sizes in twips with scale = 1 so all outputs are in twips.
         let mut builder = layout_cx.ranged_builder(&mut fonts, &text, 1.0, false);
         builder.push_default(FontFamily::from(self.default_family.as_str()));
+        if constraints.no_wrap {
+            builder.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
+        }
         // The `w:spacing@line` percent multiple (`None` = single spacing = 1.0).
         let percent = constraints
             .line_height_percent

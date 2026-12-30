@@ -31,8 +31,8 @@ use casual_doc_model::v1::{
     TableAnchor, TableCellProperties, TableFloatPosition, TableLayout, TableOverlap,
     TableProperties, TableRowProperties, TableXAlign, TableYAlign, TextBox, TextBoxAutoFit,
     TextBoxBodyProperties, TextBoxHorizontalOverflow, TextBoxInsets, TextBoxVerticalAnchor,
-    TextBoxVerticalOverflow, TextDirection, VerticalAlign, VerticalAnchor, VerticalMerge,
-    VerticalPosition, WordprocessingGroup, WrapDistances, WrapMode,
+    TextBoxVerticalOverflow, TextBoxWrap, TextDirection, VerticalAlign, VerticalAnchor,
+    VerticalMerge, VerticalPosition, WordprocessingGroup, WrapDistances, WrapMode,
 };
 // Separate `use` line (kept out of the sorted block above) to avoid import-list
 // merge collisions with other agents editing this shared file.
@@ -5949,6 +5949,16 @@ impl BodyParser<'_> {
                 }
             };
         }
+        if let Some(value) = attribute_value(element, b"wrap") {
+            properties.wrap = match value.as_str() {
+                "square" => TextBoxWrap::Square,
+                "none" => TextBoxWrap::None,
+                _ => {
+                    invalid = true;
+                    TextBoxWrap::Square
+                }
+            };
+        }
         if let Some(value) = attribute_value(element, b"vertOverflow") {
             properties.vertical_overflow = match value.as_str() {
                 "overflow" => TextBoxVerticalOverflow::Overflow,
@@ -7429,7 +7439,7 @@ impl BodyParser<'_> {
         // whether the layout engine can honor its exclusion semantics. Its flowed
         // blocks were deferred until this parsed shape metadata became available.
         if drawing.textbox.is_some() {
-            return Ok(self.vml_textbox_segment(drawing));
+            return self.vml_textbox_segment(drawing);
         }
         // A geometric shape (rule / callout box / line / path).
         self.vml_shape_segment(drawing)
@@ -7440,9 +7450,9 @@ impl BodyParser<'_> {
     /// paragraph/text/line-relative top-and-bottom case that the shared reflow path
     /// can honor; all other body cases stay inline to preserve readable document
     /// order and avoid the historical page-level overlap regression.
-    fn vml_textbox_segment(&mut self, drawing: &VmlDrawing) -> Option<Segment> {
+    fn vml_textbox_segment(&mut self, drawing: &VmlDrawing) -> Result<Option<Segment>, ImportError> {
         if self.pending_vml_textboxes.is_empty() {
-            return None;
+            return Ok(None);
         }
         let (id, blocks) = self.pending_vml_textboxes.remove(0);
         let body_properties = vml_text_box_body_properties(drawing.textbox.as_ref());
@@ -7450,20 +7460,50 @@ impl BodyParser<'_> {
             && (self.hf_root.is_some() || vml_body_can_float(&drawing.wrap, &drawing.position));
         if positioned {
             let (anchor, relative_height) = vml_anchor(drawing);
-            Some(Segment::TextBox(TextBox {
+            let rotation = crate::vml_map::rotation(drawing.rotation_degrees);
+            let extent = vml_extent(&drawing.position);
+            // `Segment::TextBox` carries no rotation or flip fields, whereas a
+            // single-child `Segment::Group` wrapping a `GroupTextBox` preserves
+            // them identically to `vml_group_segment` and `vml_shape_segment`.
+            if rotation.is_some() || drawing.flip_h || drawing.flip_v {
+                let child = GroupChild::TextBox(GroupTextBox {
+                    id,
+                    offset: PointEmu { x_emu: 0, y_emu: 0 },
+                    extent,
+                    geometry: ShapeGeometry::Rectangle,
+                    preset: None,
+                    adjustments: Vec::new(),
+                    blocks,
+                    fill: vml_fill(&drawing.fill),
+                    border: vml_stroke(&drawing.stroke),
+                    body_properties,
+                    hyperlink: None,
+                    flip_h: drawing.flip_h,
+                    flip_v: drawing.flip_v,
+                    rotation,
+                    shadow: None,
+                });
+                return Ok(Some(Segment::Group(self.vml_group_of(
+                    anchor,
+                    relative_height,
+                    extent,
+                    vec![child],
+                )?)));
+            }
+            Ok(Some(Segment::TextBox(TextBox {
                 hyperlink: None,
                 id,
                 anchor: Some(anchor),
                 relative_height,
-                extent: Some(vml_extent(&drawing.position)),
+                extent: Some(extent),
                 fill: vml_fill(&drawing.fill),
                 border: vml_stroke(&drawing.stroke),
                 body_properties,
                 blocks,
                 shadow: None,
-            }))
+            })))
         } else {
-            Some(Segment::TextBox(TextBox {
+            Ok(Some(Segment::TextBox(TextBox {
                 hyperlink: None,
                 id,
                 anchor: None,
@@ -7474,7 +7514,7 @@ impl BodyParser<'_> {
                 body_properties,
                 blocks,
                 shadow: None,
-            }))
+            })))
         }
     }
 
@@ -10943,5 +10983,63 @@ mod vml_fill_tests {
                 a: 255
             }))
         );
+    }
+
+    #[test]
+    fn rotated_vml_textbox_in_header_preserves_rotation_via_group() {
+        use crate::noop::NoopReporter;
+        use casual_doc_model::v1::{BlockNode, GroupChild, InlineNode};
+
+        let header_xml = br##"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+       xmlns:v="urn:schemas-microsoft-com:vml"
+       xmlns:w10="urn:schemas-microsoft-com:office:word">
+  <w:p>
+    <w:r>
+      <w:pict>
+        <v:shape id="_x0000_s1027" type="#_x0000_t202"
+                 style="position:absolute;margin-left:0;margin-top:0;width:714.55pt;height:90pt;rotation:-45;z-index:-251657728;mso-position-horizontal:center;mso-position-horizontal-relative:page;mso-position-vertical:center;mso-position-vertical-relative:page"
+                 filled="f" stroked="f">
+          <v:textbox inset="0,0,0,0">
+            <w:txbxContent>
+              <w:p><w:r><w:t>EDW Watermark</w:t></w:r></w:p>
+            </w:txbxContent>
+          </v:textbox>
+          <w10:wrap anchorx="page" anchory="page"/>
+        </v:shape>
+      </w:pict>
+    </w:r>
+  </w:p>
+</w:hdr>"##;
+
+        let mut reporter = NoopReporter;
+        let parsed = parse_header_footer(
+            header_xml,
+            b"hdr",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &mut 1,
+            &mut reporter,
+            &ImportConfig::default(),
+        )
+        .expect("parse header");
+
+        let mut found_rotation = None;
+        for block in &parsed.blocks {
+            if let BlockNode::Paragraph(paragraph) = block {
+                for inline in &paragraph.inlines {
+                    if let InlineNode::Group(group) = inline {
+                        for child in &group.children {
+                            if let GroupChild::TextBox(box_) = child {
+                                found_rotation = box_.rotation;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // -45° normalised clockwise = 315° = 18_900_000 (in 60,000ths of a degree).
+        assert_eq!(found_rotation, Some(315 * 60_000));
     }
 }

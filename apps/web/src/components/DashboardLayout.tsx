@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import DashboardSidebar from "./dashboard/DashboardSidebar";
 import DashboardHeader from "./dashboard/DashboardHeader";
+import type { NotificationNavigationTarget } from "./dashboard/notifications/notification-navigation";
 import { getNavigationForUser } from "./dashboard/dashboard.navigation";
 import { getWorkspaceConfig } from "./dashboard/dashboard.workspace";
 import DashboardOverview from "./dashboard/DashboardOverview";
@@ -27,6 +28,10 @@ import SystemSettings from "./dashboard/settings/SystemSettings";
 import { normalizeRoleCode } from "./dashboard/role-code";
 import SignatureManagement from "./dashboard/signature-management/SignatureManagement";
 import DepartmentReports from "./dashboard/department-reports/DepartmentReports";
+import DepartmentHeadDashboard from "./dashboard/department-dashboard/DepartmentHeadDashboard";
+import DocumentControlDashboard from "./dashboard/document-control-dashboard/DocumentControlDashboard";
+import ManagementDashboard from "./dashboard/management-dashboard/ManagementDashboard";
+import SuperAdminDashboard from "./dashboard/super-admin-dashboard/SuperAdminDashboard";
 import SharedWithMe from "./dashboard/shared-documents/SharedWithMe";
 
 interface DashboardLayoutProps {
@@ -125,6 +130,7 @@ export default function DashboardLayout({
     return localStorage.getItem("edw-sidebar-collapsed") === "true";
   });
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notificationOpen, setNotificationOpen] = useState(false);
 
   const isMenuAvailable =
     activeMenu === "profile" ||
@@ -137,26 +143,76 @@ export default function DashboardLayout({
       return;
     }
 
+    setProfileOpen(false);
+    setNotificationOpen(false);
+
     const url = new URL(window.location.href);
     const currentState =
       window.history.state && typeof window.history.state === "object"
         ? window.history.state
         : {};
+
     window.history.replaceState(
       { ...currentState, dashboardMenu: activeMenu },
       "",
       url,
     );
+
     if (menu === "organizational-insights")
       url.searchParams.set("dashboard", menu);
     else url.searchParams.delete("dashboard");
+
     window.history.pushState({ dashboardMenu: menu }, "", url);
     setActiveMenu(menu);
+  };
+
+  const handleNotificationNavigate = (target: NotificationNavigationTarget) => {
+    if (!navigation.some((item) => item.key === target.menu)) {
+      return;
+    }
+
+    const url = new URL(window.location.href);
+    if (target.menu === "signature-management") {
+      if (target.tab) {
+        url.searchParams.set("signatureTab", target.tab);
+      } else {
+        url.searchParams.delete("signatureTab");
+      }
+      if (target.requestId) {
+        url.searchParams.set("signatureRequestId", target.requestId);
+      } else {
+        url.searchParams.delete("signatureRequestId");
+      }
+      window.history.replaceState(
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {},
+        "",
+        url,
+      );
+      window.dispatchEvent(
+        new CustomEvent("edw:signature-navigation", {
+          detail: { tab: target.tab, requestId: target.requestId },
+        }),
+      );
+    } else if (target.menu === "approval-inbox" && target.requestId) {
+      url.searchParams.set("approvalRequest", target.requestId);
+      window.history.replaceState(
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {},
+        "",
+        url,
+      );
+    }
+
+    handleMenuChange(target.menu);
   };
 
   const openProfile = () => {
     setActiveMenu("profile");
     setProfileOpen(false);
+    setNotificationOpen(false);
     setSidebarOpen(false);
   };
 
@@ -181,6 +237,9 @@ export default function DashboardLayout({
 
   useEffect(() => {
     const syncDashboardNavigation = (event: PopStateEvent) => {
+      setProfileOpen(false);
+      setNotificationOpen(false);
+
       const stateMenu = (event.state as { dashboardMenu?: string } | null)
         ?.dashboardMenu;
       const queryMenu = new URLSearchParams(window.location.search).get(
@@ -226,6 +285,10 @@ export default function DashboardLayout({
               : currentMenu?.label || workspaceConfig.workspace.title
           }
           profileOpen={profileOpen}
+          notificationOpen={notificationOpen}
+          onNotificationOpenChange={setNotificationOpen}
+          allowedMenus={navigation.map((item) => item.key)}
+          onNotificationNavigate={handleNotificationNavigate}
           onOpenSidebar={() => setSidebarOpen(true)}
           onToggleProfile={() => setProfileOpen((value) => !value)}
           onLogout={onLogout}
@@ -234,9 +297,32 @@ export default function DashboardLayout({
 
         <main className="flex-1 overflow-y-auto p-5 sm:p-8">
           {visibleMenu === "overview" ? (
-            <DashboardOverview
-              user={dashboardUser}
+            role === "SUPERADMIN" ? (
+              <SuperAdminDashboard
+                user={dashboardUser}
+                onNavigate={handleMenuChange}
+                allowedMenus={navigation.map((item) => item.key)}
+              />
+            ) : (
+              <DashboardOverview
+                user={dashboardUser}
+                onNavigate={handleMenuChange}
+              />
+            )
+          ) : visibleMenu === "department-dashboard" ? (
+            <DepartmentHeadDashboard
               onNavigate={handleMenuChange}
+              allowedMenus={navigation.map((item) => item.key)}
+            />
+          ) : visibleMenu === "document-control-dashboard" ? (
+            <DocumentControlDashboard
+              onNavigate={handleMenuChange}
+              allowedMenus={navigation.map((item) => item.key)}
+            />
+          ) : visibleMenu === "management-dashboard" ? (
+            <ManagementDashboard
+              onNavigate={handleMenuChange}
+              allowedMenus={navigation.map((item) => item.key)}
             />
           ) : visibleMenu === "registrations" ? (
             <RegistrationManagement />

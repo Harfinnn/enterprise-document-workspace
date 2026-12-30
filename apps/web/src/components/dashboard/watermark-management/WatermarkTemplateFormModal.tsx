@@ -14,6 +14,7 @@ import {
   type WatermarkPageMode,
   type WatermarkTemplate,
   type WatermarkVerticalPosition,
+  type WatermarkFontWeight,
 } from "./watermark.types";
 
 interface WatermarkTemplateFormModalProps {
@@ -60,6 +61,13 @@ const fontFamilyOptions: SelectOption<string>[] = [
   { value: "Courier New", label: "Courier New" },
 ];
 
+const fontWeightOptions: SelectOption<WatermarkFontWeight>[] = [
+  { value: "regular", label: "Regular" },
+  { value: "medium", label: "Medium" },
+  { value: "semibold", label: "Semi-bold" },
+  { value: "bold", label: "Bold" },
+];
+
 function cloneInitialConfig(
   template: WatermarkTemplate | null,
 ): WatermarkConfig {
@@ -82,6 +90,7 @@ function cloneInitialConfig(
     style: {
       fontFamily: template.config.style?.fontFamily ?? "Arial",
       fontSize: Number(template.config.style?.fontSize ?? 36),
+      fontWeight: template.config.style?.fontWeight ?? "regular",
       color: template.config.style?.color ?? "#64748B",
       opacity: Number(template.config.style?.opacity ?? 0.3),
       rotation: Number(template.config.style?.rotation ?? -45),
@@ -412,6 +421,20 @@ export default function WatermarkTemplateFormModal({
                     }
                     size="sm"
                   />
+                  <CustomSelect
+                    label="Ketebalan Font"
+                    options={fontWeightOptions}
+                    value={config.style.fontWeight}
+                    onChange={(value) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        style: {
+                          ...prev.style,
+                          fontWeight: value,
+                        },
+                      }))
+                    }
+                  />
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-edw-navy">
                       Font Size (6 - 144 pt)
@@ -439,7 +462,8 @@ export default function WatermarkTemplateFormModal({
                     <label className="mb-1 block text-xs font-semibold text-edw-navy">
                       Warna (HEX)
                     </label>
-                    <div className="flex items-center gap-2">
+
+                    <div className="flex items-center gap-3">
                       <input
                         type="color"
                         value={
@@ -456,8 +480,10 @@ export default function WatermarkTemplateFormModal({
                             },
                           }))
                         }
-                        className="h-9 w-11 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5"
+                        aria-label="Pilih warna watermark"
+                        className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
                       />
+
                       <input
                         type="text"
                         maxLength={7}

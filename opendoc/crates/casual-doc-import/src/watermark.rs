@@ -284,14 +284,11 @@ fn watermark_text(drawing: &VmlDrawing) -> Option<WatermarkText> {
     }
     let string = textpath.string.as_deref()?;
     // `@string` may carry real line breaks (VML renders a textpath's `\n` as a
-    // second line), while the model holds one string that layout shapes as a
-    // single unwrapped line. Folding every control character to a space keeps
-    // every word visible rather than handing the shaper a control codepoint,
+    // second line), and the model keeps them so layout shapes the stamp as one
+    // multi-line block. Normalize `\r\n`/`\r` to `\n`; fold every other control
+    // character to a space rather than handing the shaper a control codepoint,
     // which most faces have no glyph for.
-    let text: String = string
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let text = normalize_watermark_text(string);
     // Non-empty and bounded, both because the model requires it.
     if text.trim().is_empty() || text.len() > MAX_WATERMARK_TEXT_BYTES {
         return None;
@@ -317,6 +314,28 @@ fn watermark_text(drawing: &VmlDrawing) -> Option<WatermarkText> {
         italic: textpath.italic,
         shape_box: shape_box(drawing),
     })
+}
+
+/// Normalizes a `v:textpath@string` for the model: authored line breaks
+/// (`\r\n`, `\n`, `\r`) become one `\n`, and every other control character
+/// folds to a space so no control codepoint reaches the shaper. O(n).
+fn normalize_watermark_text(string: &str) -> String {
+    let mut text = String::with_capacity(string.len());
+    let mut chars = string.chars().peekable();
+    while let Some(character) = chars.next() {
+        match character {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                text.push('\n');
+            }
+            '\n' => text.push('\n'),
+            character if character.is_control() => text.push(' '),
+            character => text.push(character),
+        }
+    }
+    text
 }
 
 /// The shape's authored box (`@style` `width`/`height`), which `fitshape`

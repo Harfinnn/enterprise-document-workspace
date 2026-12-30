@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { io } from "socket.io-client";
 
 import {
   NotificationsService,
-  getNotificationsSocketUrl,
+  isApprovalNotificationType,
+  isSignatureNotificationType,
 } from "../../services/notifications/notifications.service";
+import {
+  APPROVAL_NOTIFICATIONS_UPDATED_EVENT,
+  SIGNATURE_NOTIFICATIONS_UPDATED_EVENT,
+  notificationSocketManager,
+} from "../../services/notifications/notification-socket";
 import { X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 import { getNavigationForUser } from "./dashboard.navigation";
@@ -27,8 +32,17 @@ interface NavigationGroup {
 
 const navigationGroups: NavigationGroup[] = [
   {
+    label: "Executive Dashboard",
+    keys: ["management-dashboard"],
+  },
+  {
     label: "Workspace",
-    keys: ["overview", "documents"],
+    keys: [
+      "department-dashboard",
+      "overview",
+      "document-control-dashboard",
+      "documents",
+    ],
   },
   {
     label: "Administration",
@@ -60,7 +74,10 @@ const navigationGroups: NavigationGroup[] = [
   },
   {
     label: "Executive Insights",
-    keys: ["organizational-insights", "document-monitoring"],
+    keys: [
+      "organizational-insights",
+      "document-monitoring",
+    ],
   },
   {
     label: "Department",
@@ -87,6 +104,7 @@ export default function DashboardSidebar({
   );
 
   const [approvalUnreadCount, setApprovalUnreadCount] = useState(0);
+  const [signatureUnreadCount, setSignatureUnreadCount] = useState(0);
 
   const fetchApprovalUnreadCount = useCallback(async (): Promise<
     number | null
@@ -95,6 +113,18 @@ export default function DashboardSidebar({
       return await NotificationsService.getApprovalUnreadCount();
     } catch (error) {
       console.error("Failed to load approval unread count:", error);
+
+      return null;
+    }
+  }, []);
+
+  const fetchSignatureUnreadCount = useCallback(async (): Promise<
+    number | null
+  > => {
+    try {
+      return await NotificationsService.getSignatureUnreadCount();
+    } catch (error) {
+      console.error("Failed to load signature unread count:", error);
 
       return null;
     }
@@ -111,52 +141,66 @@ export default function DashboardSidebar({
       });
     };
 
+    const updateSignatureCount = () => {
+      void fetchSignatureUnreadCount().then((count) => {
+        if (isMounted && count !== null) {
+          setSignatureUnreadCount(count);
+        }
+      });
+    };
+
+    const updateAllCounts = () => {
+      updateApprovalCount();
+      updateSignatureCount();
+    };
+
     // Ambil jumlah awal secara asynchronous
-    updateApprovalCount();
+    updateAllCounts();
 
     // Sinkronisasi ketika NotificationCenter mengubah status baca
     window.addEventListener(
-      "edw:approval-notifications-updated",
+      APPROVAL_NOTIFICATIONS_UPDATED_EVENT,
       updateApprovalCount,
     );
+    window.addEventListener(
+      SIGNATURE_NOTIFICATIONS_UPDATED_EVENT,
+      updateSignatureCount,
+    );
 
-    const token = sessionStorage.getItem("edw_access_token");
-
-    let socket: ReturnType<typeof io> | null = null;
-
-    if (token) {
-      socket = io(`${getNotificationsSocketUrl()}/notifications`, {
-        auth: { token },
-        transports: ["websocket"],
-        reconnection: true,
-      });
-
-      socket.on("connect", updateApprovalCount);
-
-      socket.on("notification:new", (notification: { type?: string }) => {
-        if (notification.type === "DOCUMENT_APPROVAL_REQUEST") {
+    const unsubscribeSocket = notificationSocketManager.subscribe({
+      onConnect: updateAllCounts,
+      onNotification: (notification) => {
+        if (isApprovalNotificationType(notification.type)) {
           updateApprovalCount();
         }
-      });
-    }
+        if (isSignatureNotificationType(notification.type)) {
+          updateSignatureCount();
+        }
+      },
+    });
 
     return () => {
       isMounted = false;
 
       window.removeEventListener(
-        "edw:approval-notifications-updated",
+        APPROVAL_NOTIFICATIONS_UPDATED_EVENT,
         updateApprovalCount,
       );
+      window.removeEventListener(
+        SIGNATURE_NOTIFICATIONS_UPDATED_EVENT,
+        updateSignatureCount,
+      );
 
-      socket?.removeAllListeners();
-      socket?.disconnect();
+      unsubscribeSocket();
     };
-  }, [fetchApprovalUnreadCount]);
+  }, [fetchApprovalUnreadCount, fetchSignatureUnreadCount]);
 
   const groupedNavigation = navigationGroups
     .map((group) => ({
       ...group,
-      items: navigation.filter((item) => group.keys.includes(item.key)),
+      items: group.keys
+        .map((key) => navigation.find((item) => item.key === key))
+        .filter((item): item is NavigationItem => Boolean(item)),
     }))
     .filter((group) => group.items.length > 0);
 
@@ -225,6 +269,19 @@ export default function DashboardSidebar({
             {approvalUnreadCount > 99 ? "99+" : approvalUnreadCount}
           </span>
         )}
+
+        {item.key === "signature-management" && signatureUnreadCount > 0 && (
+          <span
+            className={`ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold leading-none text-white shadow-sm ${
+              sidebarCollapsed
+                ? "lg:absolute lg:right-0 lg:top-0 lg:ml-0 lg:-translate-y-1/3 lg:translate-x-1/3"
+                : ""
+            }`}
+            aria-label={`${signatureUnreadCount} notifikasi signature belum dibaca`}
+          >
+            {signatureUnreadCount > 99 ? "99+" : signatureUnreadCount}
+          </span>
+        )}
       </button>
     );
   };
@@ -244,7 +301,7 @@ export default function DashboardSidebar({
       {/* Sidebar */}
       <aside
         aria-label="Sidebar navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex shrink-0 flex-col bg-edw-navy text-white transition-all duration-300 ease-in-out lg:static ${
+        className={`fixed inset-y-0 left-0 z-40 flex shrink-0 flex-col overflow-hidden bg-edw-navy text-white transition-all duration-300 ease-in-out lg:relative ${
           sidebarCollapsed ? "w-72 lg:w-20" : "w-72"
         } ${
           sidebarOpen
@@ -252,6 +309,11 @@ export default function DashboardSidebar({
             : "-translate-x-full lg:translate-x-0"
         }`}
       >
+        {/* Subtle Three.js Backdrop */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-16 z-0 h-60 w-60 rounded-full bg-edw-teal/20 blur-3xl"
+        />
         {/* Branding */}
         <div
           className={`flex h-20 shrink-0 items-center border-b border-white/10 ${
@@ -263,9 +325,9 @@ export default function DashboardSidebar({
           {/* Disembunyikan di desktop saat collapsed */}
           <div className={sidebarCollapsed ? "lg:hidden" : ""}>
             <img
-              src="/images/logoNew.png"
+              src="/images/ByALKINDO.svg"
               alt="EDW - Enterprise Document Workspace"
-              className="h-auto w-44 max-w-full object-contain"
+              className="h-auto w-35 max-w-full object-contain"
             />
           </div>
 

@@ -7099,10 +7099,20 @@ mod semantic_tests {
         let doc_rels = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>"#;
         // The picture lives in the header, and its relationship is declared by the
         // header's own rels — which is exactly where it must end up again.
-        let header = br#"<w:hdr xmlns:w="urn:w" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="urn:wp" xmlns:a="urn:a" xmlns:pic="urn:pic"><w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="685800"/>
-            <a:graphic><a:graphicData><pic:pic><pic:blipFill>
-                <a:blip r:embed="rId9"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>
-        </wp:inline></w:drawing></w:r></w:p></w:hdr>"#;
+        let header = br#"<w:hdr xmlns:w="urn:w" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="urn:wp" xmlns:a="urn:a" xmlns:pic="urn:pic"><w:p><w:r><w:drawing>
+            <wp:anchor behindDoc="0" relativeHeight="17" simplePos="0"
+                distT="0" distB="0" distL="0" distR="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>
+                <wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
+                <wp:extent cx="914400" cy="685800"/>
+                <wp:wrapNone/>
+                <wp:docPr id="1" name="Header Logo"/>
+                <a:graphic><a:graphicData><pic:pic><pic:blipFill>
+                    <a:blip r:embed="rId9"/>
+                </pic:blipFill></pic:pic></a:graphicData></a:graphic>
+            </wp:anchor>
+        </w:drawing></w:r></w:p></w:hdr>"#;
         let header_rels = br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/></Relationships>"#;
 
         let source = zip_named(&[
@@ -7130,6 +7140,28 @@ mod semantic_tests {
         )
         .unwrap();
         let mut package = DocxPackage::open(&written, PackageLimits::default()).unwrap();
+
+        let header_xml = package
+            .read_part("word/header1.xml")
+            .expect("header XML exists");
+        let header_xml = String::from_utf8(header_xml).unwrap();
+
+        assert!(
+            header_xml.contains("xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\""),
+            "header must declare wp namespace: {header_xml}"
+        );
+        assert!(
+            header_xml.contains("xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""),
+            "header must declare a namespace: {header_xml}"
+        );
+        assert!(
+            header_xml.contains("xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\""),
+            "header must declare pic namespace: {header_xml}"
+        );
+        assert!(
+            header_xml.contains("<wp:anchor"),
+            "floating drawing must remain in the header: {header_xml}"
+        );
 
         let header_rels_out = package
             .read_part("word/_rels/header1.xml.rels")
@@ -9687,6 +9719,51 @@ mod watermark_tests {
             !header.contains("rotation:"),
             "a level watermark has no rotation: {header}"
         );
+    }
+
+    /// A multi-line watermark: the line break must survive XML attribute
+    /// normalization (as `&#10;`), the box must size to the longest line and the
+    /// total line height, and the text must round-trip through the reader.
+    #[test]
+    fn a_multi_line_watermark_writes_encoded_line_breaks_and_a_taller_box() {
+        let mut document = reopen(&package_with_headers(&[("default", 1)]));
+        let mut watermark = text_watermark("CONTROLLED COPY\n{{DOWNLOADED_AT}}");
+        let WatermarkContent::Text(text) = &mut watermark.content else {
+            panic!("a text watermark");
+        };
+        text.size_half_points = Some(24); // 12pt: deterministic box estimate
+        document.definitions_mut().sections[0].watermark = Some(watermark);
+        let written = write_document(&document, &BTreeMap::new()).unwrap();
+
+        let header = part(&written, "word/header1.xml");
+        assert!(
+            header.contains(r#"string="CONTROLLED COPY&#10;{{DOWNLOADED_AT}}""#),
+            "a literal newline in an XML attribute normalizes to a space; the \
+             line break must be a character reference: {header}"
+        );
+        // Height covers both lines: 12pt * 1.2 * 2 = 28.80pt.
+        assert!(
+            header.contains("height:28.80pt"),
+            "the two-line box height must count both lines: {header}"
+        );
+        // Width is the LONGEST line (17 chars), not the summed text:
+        // 17 * 12pt * 0.55 = 112.20pt.
+        assert!(
+            header.contains("width:112.20pt"),
+            "the box width must follow the longest line: {header}"
+        );
+
+        let reopened = reopen(&written);
+        let reopened_text = match &reopened.definitions().sections[0]
+            .watermark
+            .as_ref()
+            .expect("the watermark survives")
+            .content
+        {
+            WatermarkContent::Text(text) => text,
+            other => panic!("expected a text watermark, got {other:?}"),
+        };
+        assert_eq!(reopened_text.text, "CONTROLLED COPY\n{{DOWNLOADED_AT}}");
     }
 
     /// An opaque watermark must NOT carry `<v:fill opacity>`; the semitransparent

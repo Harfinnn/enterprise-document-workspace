@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import {
   LogOut,
   Menu,
@@ -14,11 +16,18 @@ import { getWorkspaceConfig } from "./dashboard.workspace";
 import { normalizeRoleCode } from "./role-code";
 
 import NotificationCenter from "./notifications/NotificationCenter";
+import type { NotificationNavigationTarget } from "./notifications/notification-navigation";
+
+import HeaderWave3D from "../ui/HeaderWave3D";
 
 interface DashboardHeaderProps {
   user: DashboardUser;
   pageTitle: string;
   profileOpen: boolean;
+  notificationOpen: boolean;
+  onNotificationOpenChange: (open: boolean) => void;
+  allowedMenus?: readonly string[];
+  onNotificationNavigate?: (target: NotificationNavigationTarget) => void;
   onOpenSidebar: () => void;
   onToggleProfile: () => void;
   onLogout: () => void;
@@ -53,6 +62,10 @@ export default function DashboardHeader({
   user,
   pageTitle,
   profileOpen,
+  notificationOpen,
+  onNotificationOpenChange,
+  allowedMenus = [],
+  onNotificationNavigate,
   onOpenSidebar,
   onToggleProfile,
   onLogout,
@@ -60,6 +73,7 @@ export default function DashboardHeader({
 }: DashboardHeaderProps) {
   const role = getPrimaryRole(user);
   const workspaceConfig = getWorkspaceConfig(role);
+  const profileRef = useRef<HTMLDivElement>(null);
 
   const initials = user.fullName
     .split(" ")
@@ -72,10 +86,35 @@ export default function DashboardHeader({
     user.profileImageUrl ?? null,
   );
 
+  useEffect(() => {
+    if (!profileOpen) return;
+
+    const handleOutsideClick = (event: PointerEvent) => {
+      const target = event.target;
+
+      if (
+        target instanceof Node &&
+        profileRef.current &&
+        !profileRef.current.contains(target)
+      ) {
+        onToggleProfile();
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+    };
+  }, [profileOpen, onToggleProfile]);
+
   return (
     <header className="relative z-30 flex h-20 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-5 sm:px-8">
+
+      <HeaderWave3D />
+
       {/* Page Information */}
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="relative z-10 flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onOpenSidebar}
@@ -97,13 +136,31 @@ export default function DashboardHeader({
       </div>
 
       <div className="flex items-center gap-2">
-        <NotificationCenter />
+        <NotificationCenter
+          isOpen={notificationOpen}
+          allowedMenus={allowedMenus}
+          permissions={user.permissions}
+          onNavigate={onNotificationNavigate}
+          onOpenChange={(open) => {
+            onNotificationOpenChange(open);
+
+            if (open && profileOpen) {
+              onToggleProfile();
+            }
+          }}
+        />
         {/* Profile Dropdown */}
-        <div className="relative">
+        <div ref={profileRef} className="relative">
           {/* Profile Trigger */}
           <button
             type="button"
-            onClick={onToggleProfile}
+            onClick={() => {
+              if (!profileOpen && notificationOpen) {
+                onNotificationOpenChange(false);
+              }
+
+              onToggleProfile();
+            }}
             aria-expanded={profileOpen}
             aria-haspopup="menu"
             className={`group flex items-center gap-3 rounded-xl p-2 transition-all duration-200 ${

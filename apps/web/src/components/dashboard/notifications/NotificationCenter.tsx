@@ -3,17 +3,36 @@ import {
   Bell,
   CheckCheck,
   FileCheck,
+  FileSignature,
   Inbox,
   LoaderCircle,
   X,
 } from "lucide-react";
-import { io, type Socket } from "socket.io-client";
 
 import {
   NotificationsService,
-  getNotificationsSocketUrl,
+  isApprovalNotificationType,
+  isSignatureNotificationType,
   type NotificationItem,
 } from "../../../services/notifications/notifications.service";
+import {
+  APPROVAL_NOTIFICATIONS_UPDATED_EVENT,
+  SIGNATURE_NOTIFICATIONS_UPDATED_EVENT,
+  notificationSocketManager,
+} from "../../../services/notifications/notification-socket";
+import {
+  resolveNotificationNavigation,
+  type NotificationNavigationTarget,
+} from "./notification-navigation";
+import { createNotificationAudioController } from "./notification-audio";
+
+interface NotificationCenterProps {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  allowedMenus?: readonly string[];
+  permissions?: readonly string[];
+  onNavigate?: (target: NotificationNavigationTarget) => void;
+}
 
 function formatNotificationDate(date: string) {
   const value = new Date(date);
@@ -38,8 +57,13 @@ function formatNotificationDate(date: string) {
   });
 }
 
-export default function NotificationCenter() {
-  const [isOpen, setIsOpen] = useState(false);
+export default function NotificationCenter({
+  isOpen,
+  onOpenChange,
+  allowedMenus = [],
+  permissions = [],
+  onNavigate,
+}: NotificationCenterProps) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -47,37 +71,45 @@ export default function NotificationCenter() {
   const [error, setError] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date().getTime());
 
-  const socketRef = useRef<Socket | null>(null);
-
   const processedNotificationIdsRef = useRef<Set<string>>(new Set());
 
-  // Notification Audio
-  const notificationAudioRef = useRef<HTMLAudioElement | null>(null);
+  // Notification Audio Controller
+  const audioControllerRef = useRef<ReturnType<
+    typeof createNotificationAudioController
+  > | null>(null);
 
   useEffect(() => {
-    const audio = new Audio("/sounds/notification.mp3");
+    const removeUnlockListeners = () => {
+      window.removeEventListener("pointerdown", handleUnlock);
+      window.removeEventListener("keydown", handleUnlock);
+    };
 
-    audio.volume = 0.7;
-    audio.preload = "auto";
+    const controller = createNotificationAudioController({
+      onUnlocked: removeUnlockListeners,
+      onError: (error) => {
+        console.warn("Notification audio failed:", error);
+      },
+    });
 
-    notificationAudioRef.current = audio;
+    const handleUnlock = () => {
+      void controller.unlock();
+    };
+
+    controller.init();
+    audioControllerRef.current = controller;
+
+    window.addEventListener("pointerdown", handleUnlock, { passive: true });
+    window.addEventListener("keydown", handleUnlock, { passive: true });
 
     return () => {
-      audio.pause();
-      notificationAudioRef.current = null;
+      removeUnlockListeners();
+      controller.destroy();
+      audioControllerRef.current = null;
     };
   }, []);
 
   const playNotificationSound = useCallback(() => {
-    const audio = notificationAudioRef.current;
-
-    if (!audio) return;
-
-    audio.currentTime = 0;
-
-    void audio.play().catch((error) => {
-      console.warn("Notification audio failed:", error);
-    });
+    void audioControllerRef.current?.play();
   }, []);
 
   const fetchNotifications = async () => {
@@ -141,114 +173,36 @@ export default function NotificationCenter() {
   }, []);
 
   useEffect(() => {
-    const unlock = () => {
-      const audio = notificationAudioRef.current;
+    return notificationSocketManager.subscribe({
+      onNotification: (incoming: NotificationItem) => {
+        if (!incoming?.id) return;
 
-      if (!audio) return;
+        // Abaikan event dengan ID yang sudah diproses.
+        if (processedNotificationIdsRef.current.has(incoming.id)) {
+          return;
+        }
 
-      // Unlock audio melalui interaksi pengguna tanpa
-      // memutar suara notifikasi secara normal.
-      audio.muted = true;
+        processedNotificationIdsRef.current.add(incoming.id);
 
-      void audio
-        .play()
-        .then(() => {
-          audio.pause();
-          audio.currentTime = 0;
-          audio.muted = false;
-        })
-        .catch(() => {
-          audio.muted = false;
-        });
-    };
+        setNotifications((current) =>
+          [incoming, ...current]
+            .filter(
+              (item, index, items) =>
+                items.findIndex((candidate) => candidate.id === item.id) ===
+                index,
+            )
+            .slice(0, 10),
+        );
 
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
-
-    return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-    };
-  }, []);
-
-  useEffect(() => {
-    const token = sessionStorage.getItem("edw_access_token");
-    if (!token) return;
-
-    const socket = io(`${getNotificationsSocketUrl()}/notifications`, {
-      auth: { token },
-      transports: ["websocket"],
-      reconnection: true,
-      reconnectionAttempts: Infinity,
+        if (!incoming.readAt) {
+          setUnreadCount((current) => current + 1);
+          playNotificationSound();
+        }
+      },
+      onConnect: () => {
+        void loadNotifications();
+      },
     });
-
-    socketRef.current = socket;
-
-    socket.on("notification:new", (incoming: NotificationItem) => {
-      if (!incoming?.id) return;
-
-      // Abaikan event dengan ID yang sudah diproses.
-      if (processedNotificationIdsRef.current.has(incoming.id)) {
-        return;
-      }
-
-      processedNotificationIdsRef.current.add(incoming.id);
-
-      setNotifications((current) =>
-        [incoming, ...current]
-          .filter(
-            (item, index, items) =>
-              items.findIndex((candidate) => candidate.id === item.id) ===
-              index,
-          )
-          .slice(0, 10),
-      );
-
-      if (!incoming.readAt) {
-        setUnreadCount((current) => current + 1);
-        playNotificationSound();
-      }
-    });
-
-    socket.on("connect", () => {
-      void loadNotifications();
-    });
-
-    socket.on("connect_error", (error) => {
-      console.warn("[Notification Socket] Connection error:", error.message);
-    });
-
-    // Dengarkan perubahan access token dari api.ts
-    const handleAccessTokenUpdated = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-        accessToken?: string;
-      }>;
-
-      const newToken = customEvent.detail?.accessToken;
-
-      if (!newToken || !socketRef.current) return;
-
-      // Perbarui kredensial dan lakukan autentikasi ulang.
-      socketRef.current.auth = { token: newToken };
-      socketRef.current.disconnect();
-      socketRef.current.connect();
-    };
-
-    window.addEventListener(
-      "edw:access-token-updated",
-      handleAccessTokenUpdated,
-    );
-
-    return () => {
-      window.removeEventListener(
-        "edw:access-token-updated",
-        handleAccessTokenUpdated,
-      );
-
-      socket.removeAllListeners();
-      socket.disconnect();
-      socketRef.current = null;
-    };
   }, [loadNotifications, playNotificationSound]);
 
   useEffect(() => {
@@ -260,6 +214,17 @@ export default function NotificationCenter() {
       window.clearInterval(interval);
     };
   }, []);
+
+  const dispatchCategoryUpdated = (type?: string) => {
+    if (!type || isApprovalNotificationType(type)) {
+      window.dispatchEvent(new CustomEvent(APPROVAL_NOTIFICATIONS_UPDATED_EVENT));
+    }
+    if (!type || isSignatureNotificationType(type)) {
+      window.dispatchEvent(
+        new CustomEvent(SIGNATURE_NOTIFICATIONS_UPDATED_EVENT),
+      );
+    }
+  };
 
   const handleMarkAsRead = async (notification: NotificationItem) => {
     if (notification.readAt) return;
@@ -278,13 +243,27 @@ export default function NotificationCenter() {
       setUnreadCount((current) => Math.max(0, current - 1));
 
       // Dispatch hanya jika API berhasil.
-      window.dispatchEvent(
-        new CustomEvent("edw:approval-notifications-updated"),
-      );
+      dispatchCategoryUpdated(notification.type);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal memperbarui notifikasi.",
       );
+    }
+  };
+
+  const handleNotificationClick = async (notification: NotificationItem) => {
+    await handleMarkAsRead(notification);
+
+    if (onNavigate) {
+      const target = resolveNotificationNavigation(notification, {
+        allowedMenus,
+        permissions,
+      });
+
+      if (target) {
+        onOpenChange(false);
+        onNavigate(target);
+      }
     }
   };
 
@@ -309,9 +288,7 @@ export default function NotificationCenter() {
       setUnreadCount(0);
 
       // Dispatch hanya jika API berhasil.
-      window.dispatchEvent(
-        new CustomEvent("edw:approval-notifications-updated"),
-      );
+      dispatchCategoryUpdated();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal menandai semua notifikasi.",
@@ -346,9 +323,10 @@ export default function NotificationCenter() {
       <button
         type="button"
         onClick={() => {
-          setIsOpen((current) => !current);
+          const nextOpen = !isOpen;
+          onOpenChange(nextOpen);
 
-          if (!isOpen) {
+          if (nextOpen) {
             setLoading(true);
             void loadNotifications();
           }
@@ -372,7 +350,7 @@ export default function NotificationCenter() {
             type="button"
             aria-label="Tutup notifikasi"
             className="fixed inset-0 z-40 cursor-default"
-            onClick={() => setIsOpen(false)}
+            onClick={() => onOpenChange(false)}
           />
 
           <div className="absolute right-0 top-[calc(100%+12px)] z-50 w-[min(390px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_16px_50px_rgba(15,23,42,0.16)]">
@@ -403,7 +381,7 @@ export default function NotificationCenter() {
 
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
+                  onClick={() => onOpenChange(false)}
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                   aria-label="Tutup"
                 >
@@ -437,11 +415,16 @@ export default function NotificationCenter() {
                   </p>
                 </div>
               ) : (
-                visibleNotifications.map((notification) => (
+                visibleNotifications.map((notification) => {
+                  const isSignature = isSignatureNotificationType(
+                    notification.type,
+                  );
+
+                  return (
                   <button
                     type="button"
                     key={notification.id}
-                    onClick={() => void handleMarkAsRead(notification)}
+                    onClick={() => void handleNotificationClick(notification)}
                     className={`flex w-full gap-3 border-b border-slate-100 px-5 py-4 text-left transition hover:bg-slate-50 ${
                       !notification.readAt ? "bg-[#F1FAFA]" : "bg-white"
                     }`}
@@ -453,7 +436,11 @@ export default function NotificationCenter() {
                           : "bg-slate-100 text-slate-400"
                       }`}
                     >
-                      <FileCheck size={19} />
+                      {isSignature ? (
+                        <FileSignature size={19} />
+                      ) : (
+                        <FileCheck size={19} />
+                      )}
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -476,7 +463,8 @@ export default function NotificationCenter() {
                       </p>
                     </div>
                   </button>
-                ))
+                  );
+                })
               )}
             </div>
 

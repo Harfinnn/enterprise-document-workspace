@@ -31,10 +31,31 @@ const navigation: NavigationItem[] = [
   // SHARED WORKSPACES
   // =========================
   {
-    label: "Overview",
+    label: "Dashboard",
     icon: LayoutDashboard,
     key: "overview",
     allowedRoles: ["SUPERADMIN"],
+  },
+  {
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    key: "department-dashboard",
+    allowedRoles: ["DEPARTMENT_HEAD"],
+    requiredPermissions: ["department-reports.read"],
+  },
+  {
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    key: "document-control-dashboard",
+    allowedRoles: ["DOCUMENT_CONTROL"],
+    requiredPermissions: ["document.read"],
+  },
+  {
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    key: "management-dashboard",
+    allowedRoles: ["MANAGEMENT"],
+    requiredPermissions: ["organizational-insights.read"],
   },
   {
     label: "Document Management",

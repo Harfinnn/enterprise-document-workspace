@@ -16,7 +16,7 @@
 | F-05 | MEDIUM | **SELESAI pada source dan component-level tests** | Navigation, Overview cards, dan Version Management visibility kini memeriksa seluruh role dan permission sesuai backend source. |
 | F-06 | LOW | **SELESAI PADA SOURCE; test terarah ditambahkan** | Endpoint administrasi memakai `department.read`; editor workflow memakai endpoint khusus dengan `approval.workflow.manage` dan response minimum. |
 | F-07 | LOW | **SELESAI pada source; test terarah lulus** | Lookup departemen User Management memakai `user.read`; upload options memakai endpoint terpisah dengan `document.upload` dan role IT/DC. Profile dihidrasi ulang saat startup/refresh; UI User Management digate per permission. |
-| F-08 | LOW (guardrail) | **SELESAI pada source sebagai route-policy inventory dan regression test** | Test menemukan seluruh 115 route dari graph AppModule dan membandingkan policy metadata efektif, guard, throttling, klasifikasi, dan pengecualian dengan manifest eksplisit. Behavior guard tidak diubah. |
+| F-08 | LOW (guardrail) | **SELESAI pada source sebagai route-policy inventory dan regression test** | Test menemukan seluruh 184 route dari graph AppModule dan membandingkan policy metadata efektif, guard, throttling, klasifikasi, dan pengecualian dengan manifest eksplisit. Behavior guard tidak diubah. Rekonsiliasi 2026-12-28 memulihkan test dan melengkapi 13 route yang belum tercatat di manifest. |
 
 F-01 sampai F-08 telah diperiksa terhadap source dan test yang tersedia. Status `SELESAI` berlaku pada implementasi source; status ini tidak menyatakan bahwa mapping permission database aktif sudah sama.
 
@@ -121,7 +121,7 @@ User Management menu memerlukan role IT dan `user.read`; Add User memerlukan `us
 
 **Dependensi:** inventaris setiap route public, role-only, permission-only, dan resource-guarded; terkait F-06/F-07 dan temuan auth/resource sebelumnya.
 
-**Remediation:** Ditambahkan manifest eksplisit dan test yang menelusuri controller dari graph `AppModule`, menemukan setiap HTTP handler, membandingkan route/method dan metadata authorization efektif, memvalidasi klasifikasi eksplisit, serta menolak route hilang, stale, atau duplikat. Cakupan: 11 controller dan 115 route. Detail dan hasil validasi ada di [laporan F-08](EDW_PHASE_2C_F08_REMEDIATION.md).
+**Remediation:** Ditambahkan manifest eksplisit dan test yang menelusuri controller dari graph `AppModule`, menemukan setiap HTTP handler, membandingkan route/method dan metadata authorization efektif, memvalidasi klasifikasi eksplisit, serta menolak route hilang, stale, atau duplikat. Cakupan: 20 controller dan 184 route. Rekonsiliasi 2026-12-28 memulihkan test yang hilang dan melengkapi 13 route yang belum tercatat di manifest. Detail dan hasil validasi ada di [laporan F-08](EDW_PHASE_2C_F08_REMEDIATION.md).
 
 ## Risiko Tersisa dan Konflik Antar-Temuan
 

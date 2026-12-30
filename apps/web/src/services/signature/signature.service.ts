@@ -348,4 +348,8 @@ export const SignatureRequestService = {
   getFinalDocx(requestId: string) {
     return requestBlob(`/${encodeId(requestId)}/final-docx`);
   },
+
+  getFinalPdf(requestId: string) {
+    return requestBlob(`/${encodeId(requestId)}/final-docx/pdf`);
+  },
 };

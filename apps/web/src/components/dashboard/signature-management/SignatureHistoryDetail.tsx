@@ -226,6 +226,8 @@ export default function SignatureHistoryDetail({
   const [actionError, setActionError] = useState("");
   const [downloadLoading, setDownloadLoading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
+  const [pdfDownloadLoading, setPdfDownloadLoading] = useState(false);
+  const [pdfDownloadError, setPdfDownloadError] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -271,6 +273,31 @@ export default function SignatureHistoryDetail({
       );
     } finally {
       setDownloadLoading(false);
+    }
+  };
+
+  const downloadFinalPdf = async () => {
+    setPdfDownloadLoading(true);
+    setPdfDownloadError("");
+    try {
+      const blob = await SignatureRequestService.getFinalPdf(requestId);
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const safeRequestNumber =
+        detail?.requestNumber.replace(/[^a-zA-Z0-9._-]+/g, "-") ||
+        "signed-document";
+      link.href = objectUrl;
+      link.download = `signature-${safeRequestNumber}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1_000);
+    } catch (err) {
+      setPdfDownloadError(
+        err instanceof Error ? err.message : "PDF final tidak dapat diunduh.",
+      );
+    } finally {
+      setPdfDownloadLoading(false);
     }
   };
 
@@ -747,25 +774,45 @@ export default function SignatureHistoryDetail({
             </span>
             {detail.status === "COMPLETED" &&
               permissions.includes("document.download") && (
-                <button
-                  type="button"
-                  onClick={() => void downloadFinalDocx()}
-                  disabled={downloadLoading}
-                  className="inline-flex items-center gap-2 rounded-lg bg-edw-teal px-3 py-2 text-sm font-semibold text-white transition hover:bg-edw-navy disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {downloadLoading ? (
-                    <RefreshCw size={15} className="animate-spin" />
-                  ) : (
-                    <Download size={15} />
-                  )}
-                  Unduh DOCX Final
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void downloadFinalDocx()}
+                    disabled={downloadLoading}
+                    className="inline-flex items-center gap-2 rounded-lg bg-edw-teal px-3 py-2 text-sm font-semibold text-white transition hover:bg-edw-navy disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {downloadLoading ? (
+                      <RefreshCw size={15} className="animate-spin" />
+                    ) : (
+                      <Download size={15} />
+                    )}
+                    Unduh DOCX Final
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void downloadFinalPdf()}
+                    disabled={pdfDownloadLoading}
+                    className="inline-flex items-center gap-2 rounded-lg border border-edw-teal bg-white px-3 py-2 text-sm font-semibold text-edw-teal transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {pdfDownloadLoading ? (
+                      <RefreshCw size={15} className="animate-spin" />
+                    ) : (
+                      <Download size={15} />
+                    )}
+                    {pdfDownloadLoading ? "Memproses PDF..." : "Download PDF"}
+                  </button>
+                </>
               )}
           </div>
         </div>
         {downloadError && (
           <p role="alert" className="mt-3 text-sm text-red-700">
             {downloadError}
+          </p>
+        )}
+        {pdfDownloadError && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            {pdfDownloadError}
           </p>
         )}
       </section>
