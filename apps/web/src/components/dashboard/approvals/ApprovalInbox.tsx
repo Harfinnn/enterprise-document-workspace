@@ -13,6 +13,7 @@ import {
   Check,
   XCircle,
   CornerUpLeft,
+  ArrowRight,
 } from "lucide-react";
 
 import { apiFetch } from "../../../services/api";
@@ -23,23 +24,6 @@ import PageHeader from "../PageHeader";
 import { toast } from "sonner";
 
 import BackButton from "../../ui/BackButton";
-
-const HISTORY_ACTION_OPTIONS: SelectOption[] = [
-  { value: "ALL", label: "Semua tindakan" },
-  { value: "APPROVE", label: "Approve" },
-  { value: "REJECT", label: "Reject" },
-  { value: "RETURN_TO_SUBMITTER", label: "Return" },
-  { value: "ROLLBACK_TO_PREVIOUS", label: "Rollback" },
-];
-
-const HISTORY_STATUS_OPTIONS: SelectOption[] = [
-  { value: "ALL", label: "Semua status" },
-  { value: "IN_PROGRESS", label: "Dalam proses" },
-  { value: "APPROVED", label: "Disetujui" },
-  { value: "REJECTED", label: "Ditolak" },
-  { value: "RETURNED", label: "Dikembalikan" },
-  { value: "CANCELLED", label: "Dibatalkan" },
-];
 
 const API_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
@@ -246,6 +230,35 @@ const actionLabel = (action: string) =>
     ROLLBACK_TO_PREVIOUS: "ROLLBACK",
   })[action] || action;
 
+const statusLabel = (status: string) =>
+  ({
+    APPROVED: "Approved",
+    REJECTED: "Rejected",
+    RETURNED: "Returned",
+    CANCELLED: "Cancelled",
+    IN_PROGRESS: "In Progress",
+  })[status] || status;
+
+const statusBadgeClass = (status: string) =>
+  ({
+    APPROVED: "bg-emerald-50 text-emerald-700",
+    REJECTED: "bg-rose-50 text-rose-700",
+    RETURNED: "bg-amber-50 text-amber-800",
+    CANCELLED: "bg-slate-100 text-slate-600",
+    IN_PROGRESS: "bg-sky-50 text-sky-700",
+  })[status] || "bg-slate-100 text-slate-600";
+
+const actionBadgeClass = (action: string) =>
+  ({
+    APPROVE:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200",
+    REJECT: "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200",
+    RETURN_TO_SUBMITTER:
+      "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
+    ROLLBACK_TO_PREVIOUS:
+      "bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200",
+  })[action] || "bg-slate-100 text-slate-700";
+
 function ApprovalHistory({ logs }: { logs: ApprovalActionLog[] }) {
   if (!logs.length) return null;
   return (
@@ -286,58 +299,13 @@ function ApprovalHistory({ logs }: { logs: ApprovalActionLog[] }) {
   );
 }
 
-function ManagementHistoryTimeline({
-  entries,
-  onOpenDetail,
-  loadingDetailId,
-}: {
-  entries: ManagementHistoryEntry[];
-  onOpenDetail: (id: string) => void;
-  loadingDetailId: string | null;
-}) {
-  return (
-    <section
-      className="mt-4 border-t border-slate-100 pt-3"
-      aria-label="Approval History"
-    >
-      <h4 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
-        Riwayat Approval
-      </h4>
-      <ol className="space-y-3">
-        {entries.map((entry) => (
-          <li key={entry.id} className="border-l-2 border-edw-cyan pl-3">
-            <p className="text-xs font-semibold text-edw-navy">
-              {entry.step.approverRole} — {actionLabel(entry.action)}
-              <span className="ml-2 font-normal text-slate-500">
-                {formatDate(entry.actedAt)}
-              </span>
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              Tahap {entry.step.order}: {entry.step.name}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Status request: {entry.status}
-            </p>
-            <button
-              type="button"
-              onClick={() => onOpenDetail(entry.id)}
-              className="mt-1 text-xs font-semibold text-edw-teal underline"
-            >
-              {loadingDetailId === entry.id ? "Memuat…" : "Detail tindakan"}
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 type DecisionAction = "approve" | "reject" | "return" | "rollback";
 
 interface ApprovalInboxProps {
   actorName?: string;
   roles?: string[];
   permissions?: string[];
+  onOpenHistory?: () => void;
 }
 
 interface ManagementHistoryEntry {
@@ -360,6 +328,7 @@ export default function ApprovalInbox({
   actorName = "Document Control",
   roles = [],
   permissions = [],
+  onOpenHistory,
 }: ApprovalInboxProps) {
   const canSeeManagementHistory =
     roles.includes("MANAGEMENT") &&
@@ -372,19 +341,9 @@ export default function ApprovalInbox({
   });
 
   const [history, setHistory] = useState<ManagementHistoryEntry[]>([]);
-  const [historyPage, setHistoryPage] = useState(1);
-  const [historyTotal, setHistoryTotal] = useState(0);
-  const [historySearch, setHistorySearch] = useState("");
-  const [historySearchQuery, setHistorySearchQuery] = useState("");
-  const [historyAction, setHistoryAction] = useState("ALL");
-  const [historyStatus, setHistoryStatus] = useState("ALL");
   const [historyLoading, setHistoryLoading] = useState(canSeeManagementHistory);
   const [historyError, setHistoryError] = useState("");
   const [historyReloadKey, setHistoryReloadKey] = useState(0);
-  const [historyDetailId, setHistoryDetailId] = useState<string | null>(null);
-  const [historyDetail, setHistoryDetail] =
-    useState<ManagementHistoryEntry | null>(null);
-  const [historyDetailLoading, setHistoryDetailLoading] = useState(false);
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [returnedRequests, setReturnedRequests] = useState<
     ReturnedRevisionRequest[]
@@ -419,83 +378,41 @@ export default function ApprovalInbox({
   );
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setHistoryPage(1);
-      setHistorySearchQuery(historySearch.trim());
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [historySearch]);
-
-  useEffect(() => {
     if (!canSeeManagementHistory) return;
     let active = true;
+
     const loadHistory = async () => {
       setHistoryLoading(true);
       setHistoryError("");
       try {
-        const query = new URLSearchParams({
-          page: String(historyPage),
-          limit: "10",
-          action: historyAction,
-          status: historyStatus,
-        });
-        if (historySearchQuery) query.set("search", historySearchQuery);
         const response = await apiFetch(
-          `${API_URL}/approvals/management-history?${query.toString()}`,
+          `${API_URL}/approvals/management-history?page=1&limit=5&action=ALL&status=ALL`,
         );
         const body = await response.json().catch(() => null);
-        if (!response.ok)
-          throw new Error(body?.message || "Gagal memuat Riwayat Persetujuan.");
+        if (!response.ok) {
+          throw new Error(body?.message || "Gagal memuat Keputusan Terbaru.");
+        }
         if (active) {
           setHistory(Array.isArray(body?.data) ? body.data : []);
-          setHistoryTotal(Number(body?.total) || 0);
         }
       } catch (cause) {
-        if (active)
+        if (active) {
           setHistoryError(
             cause instanceof Error
               ? cause.message
-              : "Gagal memuat Riwayat Persetujuan.",
+              : "Gagal memuat Keputusan Terbaru.",
           );
+        }
       } finally {
         if (active) setHistoryLoading(false);
       }
     };
+
     void loadHistory();
     return () => {
       active = false;
     };
-  }, [
-    canSeeManagementHistory,
-    historyAction,
-    historyPage,
-    historySearchQuery,
-    historyStatus,
-    historyReloadKey,
-  ]);
-
-  const openHistoryDetail = async (actionLogId: string) => {
-    setHistoryDetailId(actionLogId);
-    setHistoryDetailLoading(true);
-    setHistoryError("");
-    try {
-      const response = await apiFetch(
-        `${API_URL}/approvals/management-history/${actionLogId}`,
-      );
-      const body = await response.json().catch(() => null);
-      if (!response.ok)
-        throw new Error(body?.message || "Detail riwayat tidak dapat diakses.");
-      setHistoryDetail(body as ManagementHistoryEntry);
-    } catch (cause) {
-      setHistoryError(
-        cause instanceof Error
-          ? cause.message
-          : "Detail riwayat tidak dapat diakses.",
-      );
-    } finally {
-      setHistoryDetailLoading(false);
-    }
-  };
+  }, [canSeeManagementHistory, historyReloadKey]);
 
   const openDetail = (id: string) => {
     const url = new URL(window.location.href);
@@ -791,16 +708,6 @@ export default function ApprovalInbox({
       return matchesSearch && matchesStep;
     });
   }, [items, search, stepFilter]);
-
-  const managementHistoryGroups = useMemo(() => {
-    const groups = new Map<string, ManagementHistoryEntry[]>();
-    history.forEach((entry) => {
-      const entries = groups.get(entry.document.id) || [];
-      entries.push(entry);
-      groups.set(entry.document.id, entries);
-    });
-    return Array.from(groups.values());
-  }, [history]);
 
   if (detailId)
     return (
@@ -1324,49 +1231,30 @@ export default function ApprovalInbox({
 
       {(canSeeManagementHistory || recentDecisions.length > 0) && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 px-5 py-4">
-            <h2 className="font-bold text-edw-navy">Keputusan Terbaru</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              {canSeeManagementHistory
-                ? "Riwayat tindakan pada tahap approval DOCUMENT_CONTROL dan MANAGEMENT."
-                : "Riwayat revisi yang diproses oleh Document Control."}
-            </p>
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+            <div>
+              <h2 className="font-bold text-edw-navy">Keputusan Terbaru</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {canSeeManagementHistory
+                  ? "5 tindakan terakhir pada tahap DOCUMENT_CONTROL dan MANAGEMENT."
+                  : "5 revisi terakhir yang diproses Document Control."}
+              </p>
+            </div>
+
+            {onOpenHistory && (
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-edw-teal transition hover:text-teal-700"
+              >
+                Lihat semua
+                <ArrowRight size={14} />
+              </button>
+            )}
           </div>
+
           {canSeeManagementHistory ? (
             <>
-              <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row">
-                <input
-                  aria-label="Cari keputusan terbaru"
-                  value={historySearch}
-                  onChange={(event) => setHistorySearch(event.target.value)}
-                  placeholder="Cari nomor atau judul dokumen"
-                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-                <CustomSelect
-                  ariaLabel="Filter tindakan keputusan terbaru"
-                  placeholder="Semua tindakan"
-                  options={HISTORY_ACTION_OPTIONS}
-                  value={historyAction}
-                  onChange={(nextValue) => {
-                    setHistoryAction(nextValue);
-                    setHistoryPage(1);
-                  }}
-                  size="sm"
-                  className="sm:w-44"
-                />
-                <CustomSelect
-                  ariaLabel="Filter status keputusan terbaru"
-                  placeholder="Semua status"
-                  options={HISTORY_STATUS_OPTIONS}
-                  value={historyStatus}
-                  onChange={(nextValue) => {
-                    setHistoryStatus(nextValue);
-                    setHistoryPage(1);
-                  }}
-                  size="sm"
-                  className="sm:w-44"
-                />
-              </div>
               {historyError && (
                 <div
                   role="alert"
@@ -1382,121 +1270,64 @@ export default function ApprovalInbox({
                   </button>
                 </div>
               )}
+
               {historyLoading ? (
-                <div className="flex items-center justify-center gap-2 p-10 text-sm text-slate-500">
-                  <LoaderCircle size={20} className="animate-spin" /> Memuat
-                  keputusan terbaru…
+                <div className="flex items-center justify-center gap-2 p-8 text-sm text-slate-500">
+                  <LoaderCircle size={18} className="animate-spin" />
+                  Memuat keputusan terbaru…
                 </div>
               ) : history.length === 0 ? (
-                <div className="p-10 text-center text-sm text-slate-500">
-                  Belum ada tindakan approval DOCUMENT_CONTROL atau MANAGEMENT
-                  yang cocok dengan filter.
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Belum ada tindakan approval terbaru.
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
-                  {managementHistoryGroups.map((entries) => {
-                    const entry = entries[0];
-                    return (
-                      <div key={entry.document.id} className="px-5 py-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-edw-navy">
-                              {entry.document.documentNumber} ·{" "}
-                              {entry.document.title}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              Workflow: {entry.workflow.name} · v
-                              {entry.workflow.version}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              {entry.step.approverRole} ·{" "}
-                              {formatDate(entry.actedAt)}
-                            </p>
-                          </div>
-                          <span
-                            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : entry.status === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}
-                          >
-                            {entry.status === "APPROVED"
-                              ? "Approved"
-                              : entry.status === "REJECTED"
-                                ? "Rejected"
-                                : entry.status === "CANCELLED"
-                                  ? "Cancelled"
-                                  : entry.status === "RETURNED"
-                                    ? "Returned"
-                                    : "In Progress"}
-                          </span>
-                        </div>
-                        <ManagementHistoryTimeline
-                          entries={entries}
-                          onOpenDetail={(id) => void openHistoryDetail(id)}
-                          loadingDetailId={
-                            historyDetailLoading ? historyDetailId : null
-                          }
-                        />
-                        {historyDetail &&
-                          historyDetail.document.id === entry.document.id && (
-                            <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
-                              <p>
-                                <b>Tahap {historyDetail.step.order}:</b>{" "}
-                                {historyDetail.step.name} ·{" "}
-                                {historyDetail.step.status}
-                              </p>
-                              <p>
-                                <b>Status request:</b> {historyDetail.status}
-                              </p>
-                              <p>
-                                <b>Tindakan:</b>{" "}
-                                {actionLabel(historyDetail.action)} ·{" "}
-                                {formatDate(historyDetail.actedAt)}
-                              </p>
-                            </div>
-                          )}
+                <ul className="divide-y divide-slate-100">
+                  {history.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-edw-navy">
+                          {entry.document.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {entry.document.documentNumber} ·{" "}
+                          {entry.step.approverRole} ·{" "}
+                          {formatDate(entry.actedAt)}
+                        </p>
                       </div>
-                    );
-                  })}
-                </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${actionBadgeClass(entry.action)}`}
+                        >
+                          {actionLabel(entry.action)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(entry.status)}`}
+                        >
+                          {statusLabel(entry.status)}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
-              <footer className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-sm text-slate-500">
-                <span>
-                  {historyTotal} tindakan · Halaman {historyPage} dari{" "}
-                  {Math.max(1, Math.ceil(historyTotal / 10))}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={historyPage <= 1 || historyLoading}
-                    onClick={() =>
-                      setHistoryPage((value) => Math.max(1, value - 1))
-                    }
-                    className="rounded border px-3 py-1 disabled:opacity-40"
-                  >
-                    Sebelumnya
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      historyPage >=
-                        Math.max(1, Math.ceil(historyTotal / 10)) ||
-                      historyLoading
-                    }
-                    onClick={() => setHistoryPage((value) => value + 1)}
-                    className="rounded border px-3 py-1 disabled:opacity-40"
-                  >
-                    Berikutnya
-                  </button>
-                </div>
-              </footer>
             </>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {recentDecisions.map((entry) => (
-                <div key={entry.id} className="px-5 py-4">
+            <ul className="divide-y divide-slate-100">
+              {recentDecisions.slice(0, 5).map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-edw-navy">
-                      {entry.document.documentNumber} · {entry.document.title}
+                      {entry.document.title}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      {entry.document.documentNumber} ·{" "}
                       {entry.decision?.actor.fullName || "Document Control"} ·{" "}
                       {entry.decision
                         ? formatDate(entry.decision.createdAt)
@@ -1505,19 +1336,24 @@ export default function ApprovalInbox({
                           : "-"}
                     </p>
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : entry.status === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}
-                  >
-                    {entry.status === "APPROVED"
-                      ? "Approved"
-                      : entry.status === "REJECTED"
-                        ? "Rejected"
-                        : "Returned"}
-                  </span>
-                  <ApprovalHistory logs={entry.actionLogs || []} />
-                </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {entry.decision?.action && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${actionBadgeClass(entry.decision.action)}`}
+                      >
+                        {actionLabel(entry.decision.action)}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(entry.status)}`}
+                    >
+                      {statusLabel(entry.status)}
+                    </span>
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </section>
       )}

@@ -2013,7 +2013,7 @@ export default function DocumentPreview({
               role="dialog"
               aria-modal="true"
               aria-labelledby="submit-approval-title"
-              className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              className="my-auto w-full max-w-2xl overflow-visible rounded-2xl border border-slate-200 bg-white shadow-2xl"
             >
               <form
                 onSubmit={(event) => {
@@ -2032,7 +2032,7 @@ export default function DocumentPreview({
                 }}
                 className="space-y-5"
               >
-                <header className="flex items-start justify-between gap-4 bg-[#071B2B] px-5 py-5 text-white sm:px-7">
+                <header className="flex items-start justify-between gap-4 rounded-t-2xl bg-[#071B2B] px-5 py-5 text-white sm:px-7">
                   <div>
                     <h3
                       id="submit-approval-title"
