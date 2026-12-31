@@ -1,8 +1,9 @@
 ﻿packages:
   - "apps/*"
   - "packages/*"
+
 allowBuilds:
-  '@prisma/engines': false
-  esbuild: false
-  msgpackr-extract: set this to true or false
-  prisma: false
+  '@prisma/engines': true
+  esbuild: true
+  msgpackr-extract: false
+  prisma: true

@@ -174,17 +174,7 @@ settings:
 importers:
 
   .:
-    dependencies:
-      express:
-        specifier: ^5.3.0
-        version: 5.3.0(supports-color@7.2.0)
-      three:
-        specifier: ^0.188.0
-        version: 0.188.0
     devDependencies:
-      '@types/three':
-        specifier: ^0.188.0
-        version: 0.188.0
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -257,6 +247,9 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      express:
+        specifier: ^5.3.0
+        version: 5.3.0(supports-color@7.2.0)
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1(supports-color@7.2.0)
@@ -411,6 +404,9 @@ importers:
       sonner:
         specifier: ^2.0.8
         version: 2.0.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -436,6 +432,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
       '@vitejs/plugin-react':
         specifier: ^6.1.2
         version: 6.3.0(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))

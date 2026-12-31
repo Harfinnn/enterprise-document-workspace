@@ -1,0 +1,43 @@
+
+name: OpenDoc Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-opendoc:
+    name: Build OpenDoc WASM
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.0
+          targets: wasm32-unknown-unknown
+
+      - name: Install Binaryen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack
+
+      - name: Verify tools
+        run: |
+          rustc --version
+          cargo --version
+          wasm-pack --version
+          wasm-opt --version
+
+      - name: Build OpenDoc Core
+        working-directory: opendoc/packages/opendoc
+        run: bash build.sh
+
+      - name: Build OpenDoc Viewer
+        working-directory: opendoc/packages/opendoc-viewer
+        run: bash build.sh
