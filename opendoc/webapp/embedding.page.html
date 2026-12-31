@@ -209,10 +209,10 @@
         </p>
         <!-- @generated install-commands -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\tests\embed_package.test.mjs</span> — <span data-i18n="site.panel.installCommands">what the packaging guard really runs</span></div>
+          <div class="code-panel-head"><span>webapp/tests/embed_package.test.mjs</span> — <span data-i18n="site.panel.installCommands">what the packaging guard really runs</span></div>
           <pre><code># @casualoffice/opendoc-editor publishes pre-releases only (npm tag `next`), so
 # from a checkout a host installs the tarball `npm pack` produces.
-cd packages\opendoc-embed
+cd packages/opendoc-embed
 npm pack                       # -&gt; casualoffice-opendoc-editor-0.1.0.tgz
 npm install /path/to/casualoffice-opendoc-editor-0.1.0.tgz</code></pre>
         </div>
@@ -283,7 +283,7 @@ npm install /path/to/casualoffice-opendoc-editor-0.1.0.tgz</code></pre>
         </p>
         <!-- @generated declarative-usage -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>packages\opendoc-embed\README.md</span> — <span data-i18n="site.panel.declarativeUsage">the package's own usage, checked against the element</span></div>
+          <div class="code-panel-head"><span>packages/opendoc-embed/README.md</span> — <span data-i18n="site.panel.declarativeUsage">the package's own usage, checked against the element</span></div>
           <pre><code>&lt;script type="module"&gt;
   import "@casualoffice/opendoc-editor/define";
 &lt;/script&gt;
@@ -316,7 +316,7 @@ npm install /path/to/casualoffice-opendoc-editor-0.1.0.tgz</code></pre>
         </p>
         <!-- @generated mount-element -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\src\embed_host_demo.js — mountElement()</span></div>
+          <div class="code-panel-head"><span>webapp/src/embed_host_demo.js — mountElement()</span></div>
           <pre><code>/** The custom element's own path: the host DECLARES the configuration and the
  *  element resolves, sandboxes and reports. `can` is an attribute here, which
  *  is the whole difference from the panel above — `mountIframe` has to build
@@ -338,7 +338,7 @@ function mountElement({ mode, can }</code></pre>
         </p>
         <!-- @generated mount-iframe -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\src\embed_host_demo.js — mountIframe()</span></div>
+          <div class="code-panel-head"><span>webapp/src/embed_host_demo.js — mountIframe()</span></div>
           <pre><code>/** What a host writes with no package at all — and why they should not have
  *  to. Every line below is a decision the element already made: put the mode
  *  and the withhold list in the URL before the frame is attached, derive the
@@ -361,7 +361,7 @@ function mountIframe(request) {
         </p>
         <!-- @generated resolve-first -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\src\embed_host_demo.js — resolveFor()</span></div>
+          <div class="code-panel-head"><span>webapp/src/embed_host_demo.js — resolveFor()</span></div>
           <pre><code>/** The capability set, review mode and sandbox for a host's request, as an embed
  *  would see them: `framed: true`, because every embed on this page is framed.
  *
@@ -788,7 +788,7 @@ docker compose run --rm relay inspect /var/lib/opendoc-relay/room.journal</code>
         </p>
         <!-- @generated command-transports -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\src\embed_host_demo.js — runCommand()</span></div>
+          <div class="code-panel-head"><span>webapp/src/embed_host_demo.js — runCommand()</span></div>
           <pre><code>/**
  * Runs one command over one transport, and returns exactly what came back.
  *
@@ -984,7 +984,7 @@ async function runCommand(panel, transport, id) {
         </p>
         <!-- @generated origin-policy -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\src\host_contract.mjs — parseOriginAllowlist()</span></div>
+          <div class="code-panel-head"><span>webapp/src/host_contract.mjs — parseOriginAllowlist()</span></div>
           <pre><code>/**
  * Parses a host-declared origin allowlist.
  *
@@ -1052,7 +1052,7 @@ export function parseOriginAllowlist(raw, selfOrigin) {
         </p>
         <!-- @generated brand-config -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\brand.example.json</span> — <span data-i18n="site.panel.brandConfig">a white-label, and the input to its own guard</span></div>
+          <div class="code-panel-head"><span>webapp/brand.example.json</span> — <span data-i18n="site.panel.brandConfig">a white-label, and the input to its own guard</span></div>
           <pre><code>{
   "version": 1,
   "name": "Northwind Docs",
@@ -1141,7 +1141,7 @@ export function parseOriginAllowlist(raw, selfOrigin) {
         </p>
         <!-- @generated brand-refusal -->
         <div class="code-panel">
-          <div class="code-panel-head"><span>webapp\tools\build-brand.mjs</span> — <span data-i18n="site.panel.brandRefusal">what a failing palette is told</span></div>
+          <div class="code-panel-head"><span>webapp/tools/build-brand.mjs</span> — <span data-i18n="site.panel.brandRefusal">what a failing palette is told</span></div>
           <pre><code>$ node webapp/tools/build-brand.mjs
 brand.json was refused:
   - light: --muted (#9aa0a6) on --surface (#ffffff) measures 2.64:1 and must clear 4.5:1. You set --muted: #72777b there would pass, on the same hue.
@@ -1403,73 +1403,73 @@ brand.json was refused:
             <div data-i18n="site.column.theTest">The test</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\roles.test.mjs</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />roles.test.mjs</code></div>
             <div class="disp-cell"><code>npm run test:unit</code></div>
             <div class="disp-cell">the role chain is monotone: a higher role never loses a lower one's grant</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\embed_package.test.mjs</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />embed_package.test.mjs</code></div>
             <div class="disp-cell"><code>npm run test:unit</code></div>
             <div class="disp-cell">the package packs, installs, and imports — not just claims to</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\e2e\embedded-capability-gate.spec.mjs</code></div>
-            <div class="disp-cell"><code>npm run test:unit</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />e2e/<wbr />embedded-capability-gate.spec.mjs</code></div>
+            <div class="disp-cell"><code>npm run test:e2e</code></div>
             <div class="disp-cell">both embeds resolve their role before first paint, and the chrome refuses with a reason</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\e2e\embedded-capability-gate.spec.mjs</code></div>
-            <div class="disp-cell"><code>npm run test:unit</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />e2e/<wbr />embedded-capability-gate.spec.mjs</code></div>
+            <div class="disp-cell"><code>npm run test:e2e</code></div>
             <div class="disp-cell">the simplest possible embed is not a standalone editor</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\host_contract.test.mjs</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />host_contract.test.mjs</code></div>
             <div class="disp-cell"><code>npm run test:unit</code></div>
             <div class="disp-cell">both transports return the identical result, for every command in the contract</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\host_contract.test.mjs</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />host_contract.test.mjs</code></div>
             <div class="disp-cell"><code>npm run test:unit</code></div>
             <div class="disp-cell">nothing is ever posted to a wildcard, in either direction</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\host_contract.test.mjs</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />host_contract.test.mjs</code></div>
             <div class="disp-cell"><code>npm run test:unit</code></div>
             <div class="disp-cell">a message from an origin the editor does not know is dropped in silence</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\e2e\host-contract.spec.mjs</code></div>
-            <div class="disp-cell"><code>npm run test:unit</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />e2e/<wbr />host-contract.spec.mjs</code></div>
+            <div class="disp-cell"><code>npm run test:e2e</code></div>
             <div class="disp-cell">the contract covers the command registry exactly, in every state a family needs</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\e2e\host-contract.spec.mjs</code></div>
-            <div class="disp-cell"><code>npm run test:unit</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />e2e/<wbr />host-contract.spec.mjs</code></div>
+            <div class="disp-cell"><code>npm run test:e2e</code></div>
             <div class="disp-cell">a refusal the CHROME makes is a refusal the API makes</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\e2e\host-contract.spec.mjs</code></div>
-            <div class="disp-cell"><code>npm run test:unit</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />e2e/<wbr />host-contract.spec.mjs</code></div>
+            <div class="disp-cell"><code>npm run test:e2e</code></div>
             <div class="disp-cell">a command the contract calls ungated really does not touch the document</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>crates\casual-doc-sdk\src\host_parity.rs</code></div>
+            <div class="disp-name"><code>crates/<wbr />casual-doc-sdk/<wbr />src/<wbr />host_parity.rs</code></div>
             <div class="disp-cell"><code>cargo test</code></div>
             <div class="disp-cell">the_editor_and_this_crate_declare_the_same_host_events</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>crates\casual-doc-sdk\src\host_parity.rs</code></div>
+            <div class="disp-name"><code>crates/<wbr />casual-doc-sdk/<wbr />src/<wbr />host_parity.rs</code></div>
             <div class="disp-cell"><code>cargo test</code></div>
             <div class="disp-cell">the_editor_and_this_crate_declare_the_same_refusal_codes</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>crates\casual-doc-sdk\src\host_parity.rs</code></div>
+            <div class="disp-name"><code>crates/<wbr />casual-doc-sdk/<wbr />src/<wbr />host_parity.rs</code></div>
             <div class="disp-cell"><code>cargo test</code></div>
             <div class="disp-cell">a_runtime_event_maps_onto_a_host_event_rather_than_a_new_name</div>
           </div>
           <div class="disp-row">
-            <div class="disp-name"><code>webapp\tests\e2e\embedded-capability-gate.spec.mjs</code></div>
-            <div class="disp-cell"><code>npm run test:unit</code></div>
+            <div class="disp-name"><code>webapp/<wbr />tests/<wbr />e2e/<wbr />embedded-capability-gate.spec.mjs</code></div>
+            <div class="disp-cell"><code>npm run test:e2e</code></div>
             <div class="disp-cell">a readonly host cannot mutate the document through the engine, chrome defeated</div>
           </div>
         </div>

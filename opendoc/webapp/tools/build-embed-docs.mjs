@@ -86,8 +86,8 @@ const PAGE = join(WEBAPP, "embedding.page.html");
 const OPTION_MAP_DOC = join(REPO, "docs", "149-ONLYOFFICE-HOST-CONFIGURATION-PARITY.md");
 const PLAYGROUND = join(WEBAPP, "playground.page.html");
 
-const read = (path) => readFileSync(path, "utf8");
-const rel = (path) => relative(REPO, path);
+const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+const rel = (path) => relative(REPO, path).replaceAll("\\", "/");
 
 /** Sources the page quotes or measures. Named once so a failure can say which
  *  file moved rather than "extraction failed". */
@@ -1889,16 +1889,85 @@ function render(page, build) {
   return out;
 }
 
+function extractRegions(html) {
+  const map = new Map();
+  const pattern = /^[ \t]*<!-- @generated ([\w-]+) -->\n([\s\S]*?)^[ \t]*<!-- @end \1 -->/gm;
+  for (const match of html.matchAll(pattern)) {
+    map.set(match[1], match[2]);
+  }
+  return map;
+}
+
+function extractClaims(html) {
+  const map = new Map();
+  const pattern = /data-claim="([\w-]+)"[^>]*>([^<]*)</g;
+  for (const match of html.matchAll(pattern)) {
+    map.set(match[1], match[2]);
+  }
+  return map;
+}
+
+function firstLineDiff(actual, expected) {
+  const aLines = actual.split("\n");
+  const eLines = expected.split("\n");
+  const max = Math.max(aLines.length, eLines.length);
+  for (let i = 0; i < max; i += 1) {
+    if (aLines[i] !== eLines[i]) {
+      return { line: i + 1, actual: aLines[i] ?? "<EOF>", expected: eLines[i] ?? "<EOF>" };
+    }
+  }
+  return null;
+}
+
+function describeDrift(current, fresh) {
+  const normCurrent = current.replace(/\r\n/g, "\n");
+  const lines = [];
+
+  const curRegions = extractRegions(normCurrent);
+  const newRegions = extractRegions(fresh);
+  for (const [name, expected] of newRegions) {
+    const actual = curRegions.get(name);
+    if (actual === expected) continue;
+    const diff = firstLineDiff(actual ?? "", expected);
+    if (diff) {
+      lines.push(
+        `  region "${name}" (first diff line +${diff.line}):\n` +
+          `    actual:    ${JSON.stringify(diff.actual)}\n` +
+          `    generated: ${JSON.stringify(diff.expected)}`,
+      );
+    }
+  }
+
+  const curClaims = extractClaims(normCurrent);
+  const newClaims = extractClaims(fresh);
+  for (const [name, expected] of newClaims) {
+    const actual = curClaims.get(name);
+    if (actual === expected) continue;
+    lines.push(
+      `  claim "${name}":\n` +
+        `    actual:    ${JSON.stringify(actual ?? "<missing>")}\n` +
+        `    generated: ${JSON.stringify(expected)}`,
+    );
+  }
+
+  return lines;
+}
+
 function main() {
   const check = process.argv.includes("--check");
   const stale = [];
+  const diagnostics = [];
   const written = [];
   for (const build of PAGES) {
     const current = read(build.path);
     const fresh = render(current, build);
-    if (current === fresh) continue;
+    if (current.replace(/\r\n/g, "\n") === fresh) continue;
     if (check) {
       stale.push(rel(build.path));
+      const details = describeDrift(current, fresh);
+      if (details.length) {
+        diagnostics.push(`${rel(build.path)}:\n${details.join("\n")}`);
+      }
       continue;
     }
     writeFileSync(build.path, fresh);
@@ -1908,6 +1977,7 @@ function main() {
     if (stale.length) {
       console.error(
         `build-embed-docs --check: ${stale.join(", ")} stale.\n` +
+          (diagnostics.length ? `${diagnostics.join("\n")}\n` : "") +
           "The generated regions or claim values are not what the code they document produce.\n" +
           "Run `node webapp/tools/build-embed-docs.mjs`, then `webapp/build-site.py`, and commit both.",
       );
