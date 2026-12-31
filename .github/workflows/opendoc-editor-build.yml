@@ -17,6 +17,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Align npm version
+        run: npm install --global npm@11.13.0
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -34,6 +37,7 @@ jobs:
       - name: Verify tools
         run: |
           node --version
+          npm --version
           python3 --version
           rustc --version
           cargo --version
