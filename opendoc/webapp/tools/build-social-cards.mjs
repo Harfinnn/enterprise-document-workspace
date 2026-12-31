@@ -139,7 +139,7 @@ const escapeXml = (value) =>
 
 /** The filled SVG for one card — a pure function of the template and the card. */
 export function cardSvg(card) {
-  const template = readWebapp(TEMPLATE).toString("utf8");
+  const template = readWebapp(TEMPLATE).toString("utf8").replace(/\r\n/g, "\n");
   const tspans = (lines, step) =>
     lines
       .map((line, index) => `<tspan x="80" dy="${index ? step : 0}">${escapeXml(line)}</tspan>`)
@@ -163,7 +163,7 @@ export function sourceHash(entry) {
   if (entry.kind === "card") {
     parts.push(cardSvg(entry.card), readWebapp(FONT));
   } else {
-    parts.push(readWebapp(MARK), String(entry.size));
+    parts.push(readWebapp(MARK).toString("utf8").replace(/\r\n/g, "\n"), String(entry.size));
   }
   const hash = createHash("sha256");
   for (const part of parts) hash.update(part).update("\0");
