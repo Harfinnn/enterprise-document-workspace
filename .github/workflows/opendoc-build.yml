@@ -1,4 +1,3 @@
-
 name: OpenDoc Build
 
 on:
@@ -41,3 +40,47 @@ jobs:
       - name: Build OpenDoc Viewer
         working-directory: opendoc/packages/opendoc-viewer
         run: bash build.sh
+
+      - name: Validate OpenDoc Artifacts
+        run: |
+          set -euo pipefail
+
+          CORE="opendoc/packages/opendoc/pkg"
+          VIEWER="opendoc/packages/opendoc-viewer/pkg"
+
+          test -s "$CORE/opendoc_bg.wasm"
+          test -s "$VIEWER/opendoc_viewer_bg.wasm"
+
+          test -d "$VIEWER/fonts"
+
+          FONT_COUNT=$(find "$VIEWER/fonts" -type f -name '*.ttf' | wc -l)
+
+          if [ "$FONT_COUNT" -lt 1 ]; then
+            echo "ERROR: Viewer fonts missing"
+            exit 1
+          fi
+
+          echo "Core WASM: OK"
+          echo "Viewer WASM: OK"
+          echo "Viewer fonts: $FONT_COUNT"
+
+      - name: Package OpenDoc Artifacts
+        run: |
+          set -euo pipefail
+
+          tar -czf opendoc-artifacts.tar.gz \
+            opendoc/packages/opendoc/pkg \
+            opendoc/packages/opendoc-viewer/pkg
+
+          sha256sum opendoc-artifacts.tar.gz \
+            > opendoc-artifacts.tar.gz.sha256
+
+      - name: Upload OpenDoc Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opendoc-linux-artifacts
+          path: |
+            opendoc-artifacts.tar.gz
+            opendoc-artifacts.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
