@@ -265,6 +265,10 @@ export function problems() {
   }
   const found = [];
   const expected = entries();
+  console.log("CI DEBUG source hashes:");
+  for (const entry of expected) {
+    console.log(`${entry.file}: ${sourceHash(entry)}`);
+  }
   const files = (list) => list.map((entry) => entry.file).join(", ");
   if (files(manifest) !== files(expected)) {
     found.push(`${MANIFEST} lists [${files(manifest)}] but the generator owns [${files(expected)}]`);
