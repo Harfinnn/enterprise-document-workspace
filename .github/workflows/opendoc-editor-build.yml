@@ -1,0 +1,115 @@
+name: OpenDoc Editor Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-opendoc-editor:
+    name: Build OpenDoc Web Editor
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.0
+          targets: wasm32-unknown-unknown
+
+      - name: Install Binaryen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen python3
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked --version 0.15.0
+
+      - name: Verify tools
+        run: |
+          node --version
+          python3 --version
+          rustc --version
+          cargo --version
+          wasm-pack --version
+          wasm-opt --version
+
+      - name: Build OpenDoc Web Editor
+        working-directory: opendoc
+        run: |
+          chmod +x webapp/build.sh webapp/build-site.py webapp/stamp-assets.py
+          bash webapp/build.sh
+
+      - name: Stage Runtime Assets
+        working-directory: opendoc
+        run: |
+          set -euo pipefail
+
+          STAGE="$PWD/webapp-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+
+          (
+            cd webapp
+            cp -a *.html *.txt *.svg *.png *.docx sitemap.xml brand.json site.webmanifest "$STAGE/"
+            cp -a src assets locales dict packs pkg pkg-pdf reference "$STAGE/"
+            rm -f "$STAGE"/*.page.html "$STAGE/llms.page.txt"
+          )
+
+          find "$STAGE" -name '.DS_Store' -delete
+
+          BUILD_ID="$(cd "$STAGE" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"
+          python3 webapp/stamp-assets.py "$STAGE" "$BUILD_ID"
+
+          echo "Staged OpenDoc Web Editor with build id: $BUILD_ID"
+
+      - name: Validate OpenDoc Web Editor Artifacts
+        run: |
+          set -euo pipefail
+
+          STAGE="opendoc/webapp-stage"
+
+          test -s "$STAGE/editor.html"
+          test -s "$STAGE/pkg/casual_doc_wasm.js"
+          test -s "$STAGE/pkg/casual_doc_wasm_bg.wasm"
+          test -s "$STAGE/pkg-pdf/casual_doc_wasm_pdf.js"
+          test -s "$STAGE/pkg-pdf/casual_doc_wasm_pdf_bg.wasm"
+          test -s "$STAGE/assets/fonts/inter-latin-400-700.woff2"
+          test -s "$STAGE/assets/fonts/material-symbols-outlined.woff2"
+          test -s "$STAGE/site.webmanifest"
+
+          grep -q '?v=' "$STAGE/editor.html"
+          grep -q '?v=' "$STAGE/pkg/casual_doc_wasm.js"
+          grep -q '?v=' "$STAGE/pkg-pdf/casual_doc_wasm_pdf.js"
+
+          if find "$STAGE" -maxdepth 1 -name '*.page.html' | grep -q .; then
+            echo "ERROR: *.page.html template found in staging"
+            exit 1
+          fi
+
+          echo "editor.html: $(stat -c%s "$STAGE/editor.html") bytes"
+          echo "casual_doc_wasm_bg.wasm: $(stat -c%s "$STAGE/pkg/casual_doc_wasm_bg.wasm") bytes"
+          echo "casual_doc_wasm_pdf_bg.wasm: $(stat -c%s "$STAGE/pkg-pdf/casual_doc_wasm_pdf_bg.wasm") bytes"
+
+      - name: Package OpenDoc Web Editor Artifacts
+        run: |
+          set -euo pipefail
+
+          tar -czf opendoc-editor-artifacts.tar.gz -C opendoc/webapp-stage .
+          sha256sum opendoc-editor-artifacts.tar.gz > opendoc-editor-artifacts.tar.gz.sha256
+
+      - name: Upload OpenDoc Web Editor Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opendoc-editor-linux-artifacts
+          path: |
+            opendoc-editor-artifacts.tar.gz
+            opendoc-editor-artifacts.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
