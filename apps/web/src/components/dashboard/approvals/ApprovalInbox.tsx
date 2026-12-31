@@ -14,6 +14,7 @@ import {
   XCircle,
   CornerUpLeft,
   ArrowRight,
+  Eye,
 } from "lucide-react";
 
 import { apiFetch } from "../../../services/api";
@@ -102,6 +103,7 @@ interface ApprovalItem {
   workingCopy: {
     id: string;
     originalFileName: string;
+    mimeType?: string;
     status: string;
   } | null;
 
@@ -146,6 +148,7 @@ interface ApprovalDetail {
   workingCopy?: {
     id: string;
     originalFileName: string;
+    mimeType?: string;
     status: string;
   } | null;
 
@@ -259,16 +262,73 @@ const actionBadgeClass = (action: string) =>
       "bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200",
   })[action] || "bg-slate-100 text-slate-700";
 
-function ApprovalHistory({ logs }: { logs: ApprovalActionLog[] }) {
+const getStepStatusMeta = (status: string) => {
+  switch (status) {
+    case "APPROVED":
+      return {
+        label: "Disetujui",
+        badgeClass: "bg-emerald-50 text-emerald-700",
+        circleClass: "bg-emerald-600 text-white",
+      };
+    case "REJECTED":
+      return {
+        label: "Ditolak",
+        badgeClass: "bg-rose-50 text-rose-700",
+        circleClass: "bg-rose-600 text-white",
+      };
+    case "RETURNED":
+      return {
+        label: "Dikembalikan",
+        badgeClass: "bg-amber-50 text-amber-800",
+        circleClass: "bg-amber-500 text-white",
+      };
+    case "IN_PROGRESS":
+    case "PENDING":
+      return {
+        label: "Menunggu",
+        badgeClass: "bg-sky-50 text-sky-700",
+        circleClass: "border-2 border-edw-teal bg-teal-50 text-edw-teal",
+      };
+    case "WAITING":
+      return {
+        label: "Antre",
+        badgeClass: "bg-slate-100 text-slate-600",
+        circleClass: "bg-slate-100 text-slate-500",
+      };
+    case "CANCELLED":
+    case "SKIPPED":
+      return {
+        label: status === "CANCELLED" ? "Dibatalkan" : "Dilewati",
+        badgeClass: "bg-slate-100 text-slate-500",
+        circleClass: "bg-slate-200 text-slate-500",
+      };
+    default:
+      return {
+        label: statusLabel(status),
+        badgeClass: "bg-slate-100 text-slate-600",
+        circleClass: "bg-slate-100 text-slate-600",
+      };
+  }
+};
+
+function ApprovalHistory({
+  logs,
+  showHeader = true,
+}: {
+  logs: ApprovalActionLog[];
+  showHeader?: boolean;
+}) {
   if (!logs.length) return null;
   return (
     <section
-      className="mt-4 border-t border-slate-100 pt-3"
+      className={showHeader ? "mt-4 border-t border-slate-100 pt-3" : ""}
       aria-label="Approval History"
     >
-      <h4 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
-        Riwayat Approval
-      </h4>
+      {showHeader && (
+        <h4 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
+          Riwayat Approval
+        </h4>
+      )}
       <ol className="space-y-3">
         {logs.map((log) => {
           const roles =
@@ -376,6 +436,8 @@ export default function ApprovalInbox({
   const [detailId, setDetailId] = useState<string | null>(
     initialApprovalRequestId,
   );
+  const [previewingWorkingCopy, setPreviewingWorkingCopy] =
+    useState<ApprovalItem | null>(null);
 
   useEffect(() => {
     if (!canSeeManagementHistory) return;
@@ -422,10 +484,14 @@ export default function ApprovalInbox({
     window.history.pushState({ approvalRequest: id }, "", url);
 
     setDetail(null);
+    setPreviewingWorkingCopy(null);
     setDetailLoading(true);
     setDetailId(id);
   };
-  const backFromDetail = () => window.history.back();
+  const backFromDetail = () => {
+    setPreviewingWorkingCopy(null);
+    window.history.back();
+  };
   useEffect(() => {
     const sync = () => {
       const nextId = new URLSearchParams(window.location.search).get(
@@ -433,6 +499,7 @@ export default function ApprovalInbox({
       );
 
       setDetail(null);
+      setPreviewingWorkingCopy(null);
       setDetailLoading(Boolean(nextId));
       setDetailId(nextId);
     };
@@ -709,92 +776,238 @@ export default function ApprovalInbox({
     });
   }, [items, search, stepFilter]);
 
-  if (detailId)
+  if (detailId) {
+    const detailSteps = detail?.steps || [];
+    const detailLogs = detail?.actionLogs || [];
+    const approvedStepsCount = detailSteps.filter(
+      (step) => step.status === "APPROVED",
+    ).length;
+
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
-        <nav className="text-sm text-slate-500">
+      <div className="mx-auto max-w-5xl space-y-5">
+        <nav className="flex items-center gap-2 text-sm text-slate-500">
           <button
             type="button"
             onClick={backFromDetail}
-            className="font-semibold text-edw-teal"
+            className="font-semibold text-edw-teal hover:underline"
           >
             Approval Inbox
-          </button>{" "}
-          / Detail Pengajuan
+          </button>
+          <span>/</span>
+          <span className="text-slate-600">Detail Pengajuan</span>
         </nav>
+
         {detailLoading ? (
-          <div className="rounded-xl bg-white p-10 text-center">
-            Memuat detail…
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white py-16 shadow-sm">
+            <LoaderCircle size={28} className="animate-spin text-edw-teal" />
+            <p className="mt-3 text-sm text-slate-500">
+              Memuat detail pengajuan...
+            </p>
           </div>
         ) : detail ? (
           <>
-            <header className="rounded-2xl bg-edw-navy p-6 text-white">
-              <p className="text-xs text-edw-cyan">
-                {detail.document?.documentNumber} ·{" "}
-                {detail.document?.department?.name || ""}
-              </p>
-              <h1 className="mt-1 text-2xl font-bold">
-                {detail.document?.title}
-              </h1>
-              <p className="mt-2 text-sm text-slate-300">
-                {detail.document?.documentType?.name} · {detail.status}
-              </p>
-            </header>
-            <section className="grid gap-3 rounded-2xl bg-white p-5 sm:grid-cols-2">
-              <p>
-                Pengaju: <b>{detail.submittedBy?.fullName}</b>
-              </p>
-              <p>
-                Workflow: <b>{detail.workflow?.name}</b>
-              </p>
-              <p>
-                Diajukan:{" "}
-                <b>
-                  {detail.submittedAt ? formatDate(detail.submittedAt) : "—"}
-                </b>
-              </p>
-              <p>
-                Working Copy:{" "}
-                <b>{detail.workingCopy?.originalFileName || "—"}</b>
-              </p>
-              {detail.changeNotes && (
-                <p className="sm:col-span-2">
-                  Catatan revisi: {detail.changeNotes}
-                </p>
-              )}
-            </section>
-            <section className="rounded-2xl bg-white p-5">
-              <h2 className="font-bold">Approval History</h2>
-              <ApprovalHistory logs={detail.actionLogs || []} />
-            </section>
-            <section className="rounded-2xl bg-white p-5">
-              <h2 className="font-bold">Tahapan Workflow</h2>
-              <ol className="mt-3 space-y-2">
-                {detail.steps.map((step) => (
-                  <li
-                    key={step.id}
-                    className="rounded-lg bg-slate-50 p-3 text-sm"
+            {/* RINGKASAN DOKUMEN */}
+            <header className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {detail.document?.documentType?.name && (
+                      <span className="rounded-md bg-teal-50 px-2.5 py-1 font-semibold text-edw-teal">
+                        {detail.document.documentType.name}
+                      </span>
+                    )}
+                    {detail.document?.department?.name && (
+                      <span className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
+                        {detail.document.department.name}
+                      </span>
+                    )}
+                    {detail.document?.documentNumber && (
+                      <span className="break-all text-slate-400">
+                        {detail.document.documentNumber}
+                      </span>
+                    )}
+                  </div>
+
+                  <h1 className="text-xl font-bold text-edw-navy sm:text-2xl">
+                    {detail.document?.title || "Tanpa Judul"}
+                  </h1>
+                </div>
+
+                <span
+                  className={`inline-flex shrink-0 items-center self-start rounded-full px-3 py-1 text-xs font-semibold ${statusBadgeClass(detail.status)}`}
+                >
+                  {statusLabel(detail.status)}
+                </span>
+              </div>
+
+              <dl className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <UserRound size={13} />
+                    Pengaju
+                  </dt>
+                  <dd className="mt-1 font-semibold text-edw-navy">
+                    {detail.submittedBy?.fullName || "-"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <Clock3 size={13} />
+                    Tanggal Diajukan
+                  </dt>
+                  <dd className="mt-1 font-semibold text-edw-navy">
+                    {detail.submittedAt ? formatDate(detail.submittedAt) : "-"}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs text-slate-500">Workflow</dt>
+                  <dd className="mt-1 font-semibold text-edw-navy">
+                    {detail.workflow?.name || "-"}
+                    {detail.workflow?.version ? (
+                      <span className="ml-1 text-xs font-normal text-slate-400">
+                        v{detail.workflow.version}
+                      </span>
+                    ) : null}
+                  </dd>
+                </div>
+
+                <div className="min-w-0">
+                  <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <FileText size={13} />
+                    Working Copy
+                  </dt>
+                  <dd
+                    className="mt-1 truncate font-semibold text-edw-navy"
+                    title={detail.workingCopy?.originalFileName || undefined}
                   >
-                    {step.stepOrder}. {step.stepName} ·{" "}
-                    {step.approverRole?.name || "Approver"} · {step.status}
-                    {step.actedBy ? ` · ${step.actedBy.fullName}` : ""}
-                  </li>
-                ))}
-              </ol>
-            </section>
-            <BackButton
-              onClick={backFromDetail}
-              ariaLabel="Kembali ke Approval Inbox"
-            />
+                    {detail.workingCopy?.originalFileName || "-"}
+                  </dd>
+                </div>
+              </dl>
+
+              {detail.changeNotes?.trim() && (
+                <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Catatan Revisi
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap">
+                    {detail.changeNotes}
+                  </p>
+                </div>
+              )}
+            </header>
+
+            {/* TAHAPAN & RIWAYAT */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-edw-navy">
+                    Tahapan Workflow
+                  </h2>
+                  {detailSteps.length > 0 && (
+                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-edw-teal">
+                      {approvedStepsCount}/{detailSteps.length} selesai
+                    </span>
+                  )}
+                </div>
+
+                {detailSteps.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    Belum ada tahapan workflow.
+                  </p>
+                ) : (
+                  <ol className="divide-y divide-slate-100">
+                    {detailSteps.map((step) => {
+                      const stepMeta = getStepStatusMeta(step.status);
+
+                      return (
+                        <li
+                          key={step.id}
+                          className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                        >
+                          <div className="flex min-w-0 items-start gap-3">
+                            <span
+                              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${stepMeta.circleClass}`}
+                            >
+                              {step.status === "APPROVED" ? (
+                                <Check size={14} />
+                              ) : (
+                                step.stepOrder
+                              )}
+                            </span>
+
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-edw-navy">
+                                {step.stepName}
+                              </p>
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                {step.approverRole?.name || "Approver"}
+                                {step.actedBy
+                                  ? ` · Diproses oleh ${step.actedBy.fullName}`
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${stepMeta.badgeClass}`}
+                          >
+                            {stepMeta.label}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-edw-navy">
+                    Riwayat Approval
+                  </h2>
+                  {detailLogs.length > 0 && (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                      {detailLogs.length} catatan
+                    </span>
+                  )}
+                </div>
+
+                {detailLogs.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    Belum ada keputusan yang tercatat.
+                  </p>
+                ) : (
+                  <ApprovalHistory logs={detailLogs} showHeader={false} />
+                )}
+              </section>
+            </div>
           </>
         ) : (
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+            <AlertCircle size={19} className="mt-0.5 shrink-0" />
+            <div>
+              <p className="font-semibold">Detail tidak dapat ditampilkan</p>
+              <p className="mt-1">
+                {notice?.isError
+                  ? notice.text
+                  : "Pengajuan tidak ditemukan atau tidak tersedia."}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div>
           <BackButton
             onClick={backFromDetail}
             ariaLabel="Kembali ke Approval Inbox"
           />
-        )}
+        </div>
       </div>
     );
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -1166,6 +1379,21 @@ export default function ApprovalInbox({
 
                         <button
                           type="button"
+                          disabled={!item.workingCopy?.id}
+                          title={
+                            item.workingCopy?.id
+                              ? `Lihat Working Copy: ${item.workingCopy.originalFileName}`
+                              : "Working Copy tidak tersedia untuk pengajuan ini"
+                          }
+                          onClick={() => setPreviewingWorkingCopy(item)}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-200 px-3 py-2 text-xs font-semibold text-edw-teal transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Eye size={14} />
+                          View
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => {
                             setDecision({ item, action: "approve" });
                             setDecisionComments("");
@@ -1435,6 +1663,21 @@ export default function ApprovalInbox({
             </div>
           </div>
         </div>
+      )}
+
+      {previewingWorkingCopy?.workingCopy?.id && (
+        <DocumentPreview
+          documentId={previewingWorkingCopy.document.id}
+          documentName={previewingWorkingCopy.document.title}
+          fileName={previewingWorkingCopy.workingCopy.originalFileName}
+          mimeType={
+            previewingWorkingCopy.workingCopy.mimeType ||
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          }
+          mode="preview"
+          previewUrl={`${API_URL}/approvals/requests/${encodeURIComponent(previewingWorkingCopy.id)}/working-copy/file`}
+          onClose={() => setPreviewingWorkingCopy(null)}
+        />
       )}
 
       {editingReturned && (

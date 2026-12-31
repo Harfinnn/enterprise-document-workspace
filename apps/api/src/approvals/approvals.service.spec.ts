@@ -7,6 +7,7 @@ import type { AuditLogService } from '../audit/audit-log.service.js';
 import type { DocumentsService } from '../documents/documents.service.js';
 import type { SettingsService } from '../settings/settings.service.js';
 import type { NotificationsService } from '../notifications/notifications.service.js';
+import type { ApprovalWhatsappNotificationService } from './approval-whatsapp-notification.service.js';
 import {
   ApprovalActionType,
   DocumentClassification,
@@ -51,6 +52,15 @@ function createService() {
   const documentsService = {} as unknown as DocumentsService;
   const settingsService = {} as unknown as SettingsService;
   const notificationsService = {} as unknown as NotificationsService;
+  const approvalNotificationService = {
+    notifyEvent: vi.fn().mockResolvedValue({
+      inAppCreated: 0,
+      inAppSkipped: 0,
+      whatsappSent: 0,
+      whatsappSkipped: 0,
+      whatsappFailed: 0,
+    }),
+  } as unknown as ApprovalWhatsappNotificationService;
 
   const service = new ApprovalsService(
     prisma,
@@ -58,6 +68,7 @@ function createService() {
     documentsService,
     settingsService,
     notificationsService,
+    approvalNotificationService,
   );
 
   return { service, tx, prisma, auditLog };

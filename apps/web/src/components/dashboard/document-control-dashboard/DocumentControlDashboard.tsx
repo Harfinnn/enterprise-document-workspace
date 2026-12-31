@@ -259,6 +259,7 @@ const STATUS_BADGE_CLASSES: Record<string, string> = {
   PENDING_APPROVAL: "bg-amber-50 text-amber-700",
   APPROVED: "bg-emerald-50 text-emerald-700",
   PUBLISHED: "bg-[#B9E4E8]/45 text-[#071B2B]",
+  REJECTED: "bg-rose-50 text-rose-700",
   ARCHIVED: "bg-slate-200/70 text-slate-600",
   OBSOLETE: "bg-rose-50 text-rose-700",
 };
@@ -269,6 +270,7 @@ const STATUS_BAR_COLORS: Record<string, string> = {
   IN_REVIEW: "#D97706",
   PENDING_APPROVAL: "#EAB308",
   DRAFT: "#64748B",
+  REJECTED: "#E11D48",
   ARCHIVED: "#94A3B8",
   OBSOLETE: "#071B2B",
 };
@@ -699,7 +701,7 @@ function InteractivePanel({
           }}
         />
 
-        <div className="relative z-10">{children}</div>
+        <div className="relative z-10 flex h-full flex-col">{children}</div>
       </div>
     </div>
   );
@@ -845,6 +847,7 @@ function DonutChart({
   animKey,
   size = 176,
   layout = "stacked",
+  compact = false,
   activeKey = null,
   onSelectKey,
   controlledHoveredKey,
@@ -859,6 +862,7 @@ function DonutChart({
   animKey: number;
   size?: number;
   layout?: "stacked" | "side-by-side";
+  compact?: boolean;
   activeKey?: string | null;
   onSelectKey?: (key: string | null) => void;
   controlledHoveredKey?: string | null;
@@ -1068,14 +1072,20 @@ function DonutChart({
     <div
       className={
         layout === "side-by-side"
-          ? "flex flex-col items-center gap-5 sm:flex-row sm:items-center"
+          ? `flex flex-col items-center sm:flex-row sm:items-center ${
+              compact ? "gap-4" : "gap-5"
+            }`
           : "flex flex-col items-center gap-4"
       }
       onMouseLeave={() => setHoveredKey(null)}
     >
       {ringNode}
 
-      <div className="w-full flex-1 space-y-1.5">
+      <div
+        className={`w-full min-w-0 flex-1 ${
+          compact ? "space-y-0.5" : "space-y-1.5"
+        }`}
+      >
         {items.map((item) => {
           const percent =
             total > 0 ? Math.round((item.total / total) * 100) : 0;
@@ -1125,7 +1135,9 @@ function DonutChart({
                 onFocus={() => setHoveredKey(item.key)}
                 onBlur={() => setHoveredKey(null)}
                 style={{ opacity: dimmed ? 0.45 : 1 }}
-                className={`group/legend flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-all duration-150 ${
+                className={`group/legend flex w-full items-center justify-between gap-2 rounded-xl text-left transition-all duration-150 ${
+                  compact ? "px-2 py-1" : "px-2.5 py-1.5"
+                } ${
                   isSelected
                     ? "bg-[#B9E4E8]/35 ring-1 ring-[#167D8D]/40"
                     : "hover:translate-x-0.5 hover:bg-[#EEEEEE]/60"
@@ -1144,7 +1156,9 @@ function DonutChart({
               onFocus={() => setHoveredKey(item.key)}
               onBlur={() => setHoveredKey(null)}
               style={{ opacity: dimmed ? 0.45 : 1 }}
-              className="group/legend flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 transition-all duration-150 hover:translate-x-0.5 hover:bg-[#EEEEEE]/60 focus:outline-none focus:ring-2 focus:ring-[#167D8D]/30"
+              className={`group/legend flex w-full items-center justify-between gap-2 rounded-xl transition-all duration-150 hover:translate-x-0.5 hover:bg-[#EEEEEE]/60 focus:outline-none focus:ring-2 focus:ring-[#167D8D]/30 ${
+                compact ? "px-2 py-1" : "px-2.5 py-1.5"
+              }`}
             >
               {rowContent}
             </div>
@@ -1259,7 +1273,7 @@ function TrendLineChart({
         : "-translate-x-1/2";
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-lg bg-[#EEEEEE] px-2.5 py-1 text-slate-600 transition-colors hover:bg-slate-200/80">
           Total:{" "}
@@ -1282,181 +1296,183 @@ function TrendLineChart({
         </span>
       </div>
 
-      <div
-        className="relative select-none"
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoverIndex(null)}
-      >
-        <svg
-          key={animKey}
-          viewBox={`0 0 ${width} ${height}`}
-          className="h-56 w-full"
-          role="img"
-          aria-label={ariaLabel}
+      <div className="flex flex-1 items-center">
+        <div
+          className="relative w-full select-none"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIndex(null)}
         >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={lineColor} stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#B9E4E8" stopOpacity="0.03" />
-            </linearGradient>
-          </defs>
+          <svg
+            key={animKey}
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-56 w-full"
+            role="img"
+            aria-label={ariaLabel}
+          >
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={lineColor} stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#B9E4E8" stopOpacity="0.03" />
+              </linearGradient>
+            </defs>
 
-          {ticks.map((tick) => {
-            const y = padTop + chartH - (tick / maxVal) * chartH;
-            return (
-              <g key={tick}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={width - padRight}
-                  y2={y}
-                  stroke="#EEEEEE"
-                  strokeWidth="1"
-                />
-                <text
-                  x={padLeft - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="fill-slate-400 text-[10px]"
-                >
-                  {tick}
-                </text>
-              </g>
-            );
-          })}
+            {ticks.map((tick) => {
+              const y = padTop + chartH - (tick / maxVal) * chartH;
+              return (
+                <g key={tick}>
+                  <line
+                    x1={padLeft}
+                    y1={y}
+                    x2={width - padRight}
+                    y2={y}
+                    stroke="#EEEEEE"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={padLeft - 8}
+                    y={y + 4}
+                    textAnchor="end"
+                    className="fill-slate-400 text-[10px]"
+                  >
+                    {tick}
+                  </text>
+                </g>
+              );
+            })}
 
-          <path
-            d={areaPath}
-            fill={`url(#${gradientId})`}
-            className="edw-dc-area-fade"
-          />
+            <path
+              d={areaPath}
+              fill={`url(#${gradientId})`}
+              className="edw-dc-area-fade"
+            />
+
+            {activePoint && (
+              <line
+                x1={activePoint.x}
+                y1={padTop}
+                x2={activePoint.x}
+                y2={padTop + chartH}
+                stroke={lineColor}
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                opacity="0.7"
+              />
+            )}
+
+            <path
+              d={linePath}
+              pathLength={1}
+              fill="none"
+              stroke={lineColor}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="edw-dc-draw-line"
+            />
+
+            {points.map((point, idx) => {
+              const isHovered = hoverIndex === idx;
+              const isLatest = idx === points.length - 1;
+              return (
+                <g key={point.month}>
+                  {isLatest && (
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={5}
+                      fill={lineColor}
+                      className="edw-dc-dot-ripple"
+                    />
+                  )}
+                  {isHovered && (
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={10}
+                      fill={lineColor}
+                      opacity="0.16"
+                    />
+                  )}
+                  <circle
+                    cx={point.x}
+                    cy={point.y}
+                    r={isHovered ? 5.5 : 3.5}
+                    fill={isHovered ? "#071B2B" : "#FFFFFF"}
+                    stroke={lineColor}
+                    strokeWidth="2.5"
+                    style={{ transition: "r 150ms ease, fill 150ms ease" }}
+                  />
+                  {point.total > 0 && (
+                    <text
+                      x={point.x}
+                      y={point.y - 10}
+                      textAnchor="middle"
+                      className={`text-[10px] font-semibold transition-colors ${
+                        isHovered ? "fill-[#071B2B]" : "fill-slate-500"
+                      }`}
+                    >
+                      {point.total}
+                    </text>
+                  )}
+                  {(idx % 2 === 0 || isLatest) && (
+                    <text
+                      x={point.x}
+                      y={height - 10}
+                      textAnchor="middle"
+                      className={`text-[10px] transition-colors ${
+                        isHovered
+                          ? "fill-[#071B2B] font-semibold"
+                          : "fill-slate-400"
+                      }`}
+                    >
+                      {formatMonthLabel(point.month)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
 
           {activePoint && (
-            <line
-              x1={activePoint.x}
-              y1={padTop}
-              x2={activePoint.x}
-              y2={padTop + chartH}
-              stroke={lineColor}
-              strokeWidth="1"
-              strokeDasharray="3 3"
-              opacity="0.7"
-            />
-          )}
-
-          <path
-            d={linePath}
-            pathLength={1}
-            fill="none"
-            stroke={lineColor}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="edw-dc-draw-line"
-          />
-
-          {points.map((point, idx) => {
-            const isHovered = hoverIndex === idx;
-            const isLatest = idx === points.length - 1;
-            return (
-              <g key={point.month}>
-                {isLatest && (
-                  <circle
-                    cx={point.x}
-                    cy={point.y}
-                    r={5}
-                    fill={lineColor}
-                    className="edw-dc-dot-ripple"
-                  />
-                )}
-                {isHovered && (
-                  <circle
-                    cx={point.x}
-                    cy={point.y}
-                    r={10}
-                    fill={lineColor}
-                    opacity="0.16"
-                  />
-                )}
-                <circle
-                  cx={point.x}
-                  cy={point.y}
-                  r={isHovered ? 5.5 : 3.5}
-                  fill={isHovered ? "#071B2B" : "#FFFFFF"}
-                  stroke={lineColor}
-                  strokeWidth="2.5"
-                  style={{ transition: "r 150ms ease, fill 150ms ease" }}
-                />
-                {point.total > 0 && (
-                  <text
-                    x={point.x}
-                    y={point.y - 10}
-                    textAnchor="middle"
-                    className={`text-[10px] font-semibold transition-colors ${
-                      isHovered ? "fill-[#071B2B]" : "fill-slate-500"
-                    }`}
-                  >
-                    {point.total}
-                  </text>
-                )}
-                {(idx % 2 === 0 || isLatest) && (
-                  <text
-                    x={point.x}
-                    y={height - 10}
-                    textAnchor="middle"
-                    className={`text-[10px] transition-colors ${
-                      isHovered
-                        ? "fill-[#071B2B] font-semibold"
-                        : "fill-slate-400"
-                    }`}
-                  >
-                    {formatMonthLabel(point.month)}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-
-        {activePoint && (
-          <div
-            className={`pointer-events-none absolute z-20 whitespace-nowrap rounded-xl border border-white/10 bg-[#071B2B] px-3 py-2 text-xs text-white shadow-lg transition-[left,top] duration-75 ${tooltipAlignClass}`}
-            style={{
-              left:
-                percentX >= 18 && percentX <= 82 ? `${percentX}%` : undefined,
-              top:
-                percentY < 35
-                  ? "calc(35% + 12px)"
-                  : `calc(${percentY}% - 58px)`,
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <span className="font-semibold">
-                {formatMonthLabel(activePoint.month)}
-              </span>
-              <span className="tabular-nums text-[#B9E4E8]">
-                {activePoint.total.toLocaleString("id-ID")} {unitLabel}
-              </span>
-            </div>
-            {delta !== null && (
-              <p
-                className={`mt-0.5 text-[10px] ${
-                  delta > 0
-                    ? "text-emerald-300"
+            <div
+              className={`pointer-events-none absolute z-20 whitespace-nowrap rounded-xl border border-white/10 bg-[#071B2B] px-3 py-2 text-xs text-white shadow-lg transition-[left,top] duration-75 ${tooltipAlignClass}`}
+              style={{
+                left:
+                  percentX >= 18 && percentX <= 82 ? `${percentX}%` : undefined,
+                top:
+                  percentY < 35
+                    ? "calc(35% + 12px)"
+                    : `calc(${percentY}% - 58px)`,
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">
+                  {formatMonthLabel(activePoint.month)}
+                </span>
+                <span className="tabular-nums text-[#B9E4E8]">
+                  {activePoint.total.toLocaleString("id-ID")} {unitLabel}
+                </span>
+              </div>
+              {delta !== null && (
+                <p
+                  className={`mt-0.5 text-[10px] ${
+                    delta > 0
+                      ? "text-emerald-300"
+                      : delta < 0
+                        ? "text-rose-300"
+                        : "text-slate-300"
+                  }`}
+                >
+                  {delta > 0
+                    ? `+${delta} dari bulan lalu`
                     : delta < 0
-                      ? "text-rose-300"
-                      : "text-slate-300"
-                }`}
-              >
-                {delta > 0
-                  ? `+${delta} dari bulan lalu`
-                  : delta < 0
-                    ? `${delta} dari bulan lalu`
-                    : "Sama dengan bulan lalu"}
-              </p>
-            )}
-          </div>
-        )}
+                      ? `${delta} dari bulan lalu`
+                      : "Sama dengan bulan lalu"}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1803,19 +1819,20 @@ function StatusDistributionChart({
   }));
 
   return (
-    <div className="space-y-2">
+    <div className="flex flex-1 flex-col justify-center gap-2.5">
       <DonutChart
         items={items}
         totalLabel="dokumen"
         emptyLabel="Belum ada data status dokumen"
         ariaLabel="Donut chart distribusi status dokumen"
         animKey={animKey}
-        size={172}
-        layout="stacked"
+        size={156}
+        layout="side-by-side"
+        compact
         activeKey={activeStatus}
         onSelectKey={onSelectStatus}
       />
-      <p className="pt-1 text-center text-[11px] text-slate-400">
+      <p className="text-[11px] text-slate-400">
         Klik segmen atau status untuk memfilter tabel Recent Documents.
       </p>
     </div>
@@ -1997,29 +2014,31 @@ function WorkspaceSummaryRow({
   if (total === 0) return null;
 
   return (
-    <div className="mt-4 border-t border-slate-100 pt-3">
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-        Distribusi Workspace
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {data.map((item) => (
-          <span
-            key={item.workspaceType}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#EEEEEE]/70 px-2.5 py-1 text-xs text-[#071B2B] transition-colors hover:bg-[#B9E4E8]/35"
-          >
+    <div className="mt-auto pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          Workspace
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {data.map((item) => (
             <span
-              className="h-2 w-2 rounded-full ring-1 ring-inset ring-black/10"
-              style={{
-                backgroundColor:
-                  WORKSPACE_BAR_COLORS[item.workspaceType] ?? "#167D8D",
-              }}
-            />
-            {formatEnumLabel(item.workspaceType)}:{" "}
-            <strong className="tabular-nums">
-              {item.total.toLocaleString("id-ID")}
-            </strong>
-          </span>
-        ))}
+              key={item.workspaceType}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#EEEEEE]/70 px-2 py-0.5 text-xs text-[#071B2B] transition-colors hover:bg-[#B9E4E8]/35"
+            >
+              <span
+                className="h-2 w-2 rounded-full ring-1 ring-inset ring-black/10"
+                style={{
+                  backgroundColor:
+                    WORKSPACE_BAR_COLORS[item.workspaceType] ?? "#167D8D",
+                }}
+              />
+              {formatEnumLabel(item.workspaceType)}:{" "}
+              <strong className="tabular-nums">
+                {item.total.toLocaleString("id-ID")}
+              </strong>
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -2699,11 +2718,11 @@ export default function DocumentControlDashboard({
 
       {/* C. Analytics (Step 9..14) */}
       <section aria-label="Analytics Document Control" className="space-y-6">
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 lg:grid-cols-12">
           {isPanelReady(REVEAL_STEPS.UPLOAD_TREND) && report ? (
             <InteractivePanel
               id="dc-upload-trend-section"
-              className="lg:col-span-2"
+              className="lg:col-span-7"
               highlighted={highlightedPanel === "dc-upload-trend-section"}
             >
               <div className="mb-4">
@@ -2728,8 +2747,8 @@ export default function DocumentControlDashboard({
           ) : (
             <PanelLoadingCard
               id="dc-upload-trend-section"
-              className="lg:col-span-2"
-              minHeightClass="min-h-[340px]"
+              className="lg:col-span-7"
+              minHeightClass="min-h-[360px]"
               title="Document Upload Trend (12 Bulan)"
               subtitle="Jumlah dokumen baru per bulan seluruh departemen (Asia/Jakarta)"
               state={getLoadingState(REVEAL_STEPS.UPLOAD_TREND)}
@@ -2739,6 +2758,7 @@ export default function DocumentControlDashboard({
           {isPanelReady(REVEAL_STEPS.STATUS_DIST) && report ? (
             <InteractivePanel
               id="dc-status-distribution-section"
+              className="lg:col-span-5"
               highlighted={
                 highlightedPanel === "dc-status-distribution-section"
               }
@@ -2775,7 +2795,8 @@ export default function DocumentControlDashboard({
           ) : (
             <PanelLoadingCard
               id="dc-status-distribution-section"
-              minHeightClass="min-h-[340px]"
+              className="lg:col-span-5"
+              minHeightClass="min-h-[360px]"
               title="Document Status Distribution"
               subtitle="Komposisi status dan workspace dokumen"
               state={getLoadingState(REVEAL_STEPS.STATUS_DIST)}

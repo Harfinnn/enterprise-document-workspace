@@ -7,6 +7,7 @@ import type { AuditLogService } from '../audit/audit-log.service.js';
 import type { DocumentsService } from '../documents/documents.service.js';
 import type { SettingsService } from '../settings/settings.service.js';
 import type { NotificationsService } from '../notifications/notifications.service.js';
+import type { ApprovalWhatsappNotificationService } from './approval-whatsapp-notification.service.js';
 import {
   ApprovalActionType,
   DocumentClassification,
@@ -82,15 +83,33 @@ function createTestHarness() {
     createNotification: vi.fn().mockResolvedValue(undefined),
   } as unknown as NotificationsService;
 
+  const approvalNotificationService = {
+    notifyEvent: vi.fn().mockResolvedValue({
+      inAppCreated: 0,
+      inAppSkipped: 0,
+      whatsappSent: 0,
+      whatsappSkipped: 0,
+      whatsappFailed: 0,
+    }),
+  } as unknown as ApprovalWhatsappNotificationService;
+
   const service = new ApprovalsService(
     prisma,
     auditLog,
     documentsService,
     settingsService,
     notificationsService,
+    approvalNotificationService,
   );
 
-  return { service, tx, prisma, auditLog, notificationsService };
+  return {
+    service,
+    tx,
+    prisma,
+    auditLog,
+    notificationsService,
+    approvalNotificationService,
+  };
 }
 
 function makeStepInstance(overrides: Record<string, unknown> = {}) {
@@ -161,7 +180,8 @@ function makeRequest(overrides: Record<string, unknown> = {}) {
 
 describe('ApprovalsService - Tahap 2 assignment & scope enforcement', () => {
   it('snapshots ApprovalStep.assignedUserId to ApprovalStepInstance and notifies only the assigned user', async () => {
-    const { service, tx, prisma, notificationsService } = createTestHarness();
+    const { service, tx, prisma, approvalNotificationService } =
+      createTestHarness();
 
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: 'submitter-1',
@@ -253,9 +273,12 @@ describe('ApprovalsService - Tahap 2 assignment & scope enforcement', () => {
       }),
     );
 
-    expect(notificationsService.createNotification).toHaveBeenCalledTimes(1);
-    expect(notificationsService.createNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ recipientId: 'user-assigned' }),
+    expect(approvalNotificationService.notifyEvent).toHaveBeenCalledTimes(1);
+    expect(approvalNotificationService.notifyEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'APPROVAL_ASSIGNED',
+        recipientIds: ['user-assigned'],
+      }),
     );
   });
 

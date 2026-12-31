@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -286,6 +287,10 @@ const DASHBOARD_KEYFRAMES = `
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
 }
+@keyframes edw-mgmt-donut-sweep {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
 @keyframes edw-mgmt-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -323,6 +328,11 @@ const DASHBOARD_KEYFRAMES = `
   stroke-dashoffset: 1;
   animation: edw-mgmt-draw-line 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
 }
+.edw-mgmt-donut-sweep {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  animation: edw-mgmt-donut-sweep 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.06s forwards;
+}
 .edw-mgmt-area-fade {
   opacity: 0;
   animation: edw-mgmt-fade-in 0.65s ease-out 0.25s forwards;
@@ -352,6 +362,7 @@ const DASHBOARD_KEYFRAMES = `
   .edw-mgmt-progress-sweep,
   .edw-mgmt-rise,
   .edw-mgmt-draw-line,
+  .edw-mgmt-donut-sweep,
   .edw-mgmt-area-fade,
   .edw-mgmt-grow-x,
   .edw-mgmt-grow-y,
@@ -660,7 +671,9 @@ function InteractivePanel({
           }}
         />
 
-        <div className="relative z-10">{children}</div>
+        <div className="relative z-10 flex h-full min-w-0 flex-col">
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -782,6 +795,344 @@ function ReactiveKpiCard({
   );
 }
 
+interface DonutChartItem {
+  key: string;
+  label: string;
+  subLabel?: string;
+  total: number;
+  color: string;
+}
+
+function DonutChart({
+  items,
+  totalLabel,
+  emptyLabel,
+  ariaLabel,
+  animKey,
+  size = 160,
+  layout = "stacked",
+  compact = false,
+  activeKey = null,
+  onSelectKey,
+  controlledHoveredKey,
+  onHoverChange,
+  hideLegend = false,
+  showEmptyRing = false,
+}: {
+  items: DonutChartItem[];
+  totalLabel: string;
+  emptyLabel: string;
+  ariaLabel: string;
+  animKey: number;
+  size?: number;
+  layout?: "stacked" | "side-by-side";
+  compact?: boolean;
+  activeKey?: string | null;
+  onSelectKey?: (key: string | null) => void;
+  controlledHoveredKey?: string | null;
+  onHoverChange?: (key: string | null) => void;
+  hideLegend?: boolean;
+  showEmptyRing?: boolean;
+}) {
+  const [internalHoveredKey, setInternalHoveredKey] = useState<string | null>(
+    null,
+  );
+  const rawMaskId = useId();
+  const maskId = `edw-mgmt-donut-mask-${rawMaskId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  const hoveredKey =
+    controlledHoveredKey !== undefined
+      ? controlledHoveredKey
+      : internalHoveredKey;
+
+  const setHoveredKey = (key: string | null) => {
+    if (onHoverChange) {
+      onHoverChange(key);
+    } else {
+      setInternalHoveredKey(key);
+    }
+  };
+
+  const total = useMemo(
+    () => items.reduce((sum, item) => sum + item.total, 0),
+    [items],
+  );
+
+  const cx = size / 2;
+  const cy = size / 2;
+  const baseStroke = Math.max(18, Math.round(size * 0.135));
+  const hoverStroke = baseStroke + 6;
+  const radius = size / 2 - hoverStroke / 2 - 4;
+  const circumference = 2 * Math.PI * radius;
+
+  const segments = useMemo(() => {
+    if (total <= 0) return [];
+    const nonZeroCount = items.filter((item) => item.total > 0).length;
+    const gap = nonZeroCount > 1 ? 2.5 : 0;
+    let currentOffset = 0;
+
+    return items.map((item) => {
+      const fraction = item.total / total;
+      const rawLength = fraction * circumference;
+      const visibleLength =
+        item.total <= 0
+          ? 0
+          : nonZeroCount === 1
+            ? circumference
+            : Math.max(rawLength - gap, rawLength * 0.65);
+      const dashOffset = -currentOffset;
+      currentOffset += rawLength;
+
+      return {
+        ...item,
+        percent: Math.round(fraction * 100),
+        visibleLength,
+        dashOffset,
+      };
+    });
+  }, [items, total, circumference]);
+
+  if ((items.length === 0 || total === 0) && !showEmptyRing) {
+    return (
+      <div className="flex h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-[#EEEEEE]/35 text-center">
+        <Files size={22} className="text-slate-300" />
+        <p className="mt-2 text-sm font-medium text-slate-600">{emptyLabel}</p>
+      </div>
+    );
+  }
+
+  const focusedKey = hoveredKey ?? activeKey ?? null;
+  const focusedItem = focusedKey
+    ? (items.find((item) => item.key === focusedKey) ?? null)
+    : null;
+  const focusedPercent =
+    focusedItem && total > 0
+      ? Math.round((focusedItem.total / total) * 100)
+      : 0;
+
+  const holeSize = Math.max(76, Math.round((radius - hoverStroke / 2) * 1.8));
+
+  const ringNode = (
+    <div
+      className="relative mx-auto shrink-0 select-none"
+      style={{ width: size, height: size }}
+      onMouseLeave={() => setHoveredKey(null)}
+    >
+      <svg
+        key={animKey}
+        viewBox={`0 0 ${size} ${size}`}
+        width={size}
+        height={size}
+        className="block"
+        role="img"
+        aria-label={ariaLabel}
+      >
+        <defs>
+          <mask
+            id={maskId}
+            maskUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width={size}
+            height={size}
+          >
+            <circle
+              cx={cx}
+              cy={cy}
+              r={radius}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth={hoverStroke + 8}
+              pathLength={1}
+              className="edw-mgmt-donut-sweep"
+            />
+          </mask>
+        </defs>
+
+        <circle
+          cx={cx}
+          cy={cy}
+          r={radius}
+          fill="none"
+          stroke="#EEEEEE"
+          strokeWidth={baseStroke}
+          strokeDasharray={total === 0 ? "5 5" : undefined}
+        />
+
+        {total > 0 && (
+          <g transform={`rotate(-90 ${cx} ${cy})`} mask={`url(#${maskId})`}>
+            {segments.map((segment) => {
+              if (segment.total <= 0) return null;
+              const isHighlighted = focusedKey === segment.key;
+              const dimmed = focusedKey !== null && !isHighlighted;
+              const isSelected = activeKey === segment.key;
+
+              return (
+                <circle
+                  key={segment.key}
+                  cx={cx}
+                  cy={cy}
+                  r={radius}
+                  fill="none"
+                  stroke={segment.color}
+                  strokeWidth={isHighlighted ? hoverStroke : baseStroke}
+                  strokeDasharray={`${segment.visibleLength} ${circumference}`}
+                  strokeDashoffset={segment.dashOffset}
+                  strokeLinecap="butt"
+                  className={onSelectKey ? "cursor-pointer" : undefined}
+                  style={{
+                    opacity: dimmed ? 0.3 : 1,
+                    transition: "stroke-width 180ms ease, opacity 180ms ease",
+                  }}
+                  onMouseEnter={() => setHoveredKey(segment.key)}
+                  onClick={() => {
+                    if (onSelectKey) {
+                      onSelectKey(isSelected ? null : segment.key);
+                    }
+                  }}
+                />
+              );
+            })}
+          </g>
+        )}
+      </svg>
+
+      {/* Center Readout */}
+      <div
+        className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center px-1 text-center"
+        style={{ width: holeSize }}
+      >
+        {focusedItem ? (
+          <>
+            <p className="text-2xl font-bold leading-none tabular-nums text-[#071B2B]">
+              {focusedItem.total.toLocaleString("id-ID")}
+            </p>
+            <p className="mt-1 w-full truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              {focusedItem.label}
+            </p>
+            <p className="text-[10px] font-bold tabular-nums text-[#167D8D]">
+              {focusedPercent}%
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-2xl font-bold leading-none tabular-nums text-[#071B2B]">
+              <AnimatedNumber value={total} duration={550} />
+            </p>
+            <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              {totalLabel}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  if (hideLegend) {
+    return ringNode;
+  }
+
+  return (
+    <div
+      className={
+        layout === "side-by-side"
+          ? `flex flex-col items-center sm:flex-row sm:items-center ${
+              compact ? "gap-4" : "gap-5"
+            }`
+          : "flex flex-col items-center gap-3.5"
+      }
+      onMouseLeave={() => setHoveredKey(null)}
+    >
+      {ringNode}
+
+      <div
+        className={`w-full min-w-0 flex-1 ${
+          compact ? "space-y-0.5" : "space-y-1.5"
+        }`}
+      >
+        {items.map((item) => {
+          const percent =
+            total > 0 ? Math.round((item.total / total) * 100) : 0;
+          const isHighlighted = focusedKey === item.key;
+          const isSelected = activeKey === item.key;
+          const dimmed = focusedKey !== null && !isHighlighted;
+
+          const rowContent = (
+            <>
+              <span className="inline-flex min-w-0 items-center gap-2 text-xs">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10 transition-transform duration-200 group-hover/legend:scale-125"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span
+                  className={`truncate font-medium transition-colors ${
+                    isHighlighted || isSelected
+                      ? "text-[#071B2B]"
+                      : "text-slate-700"
+                  }`}
+                >
+                  {item.label}
+                </span>
+                {item.subLabel && (
+                  <span className="shrink-0 text-[10px] font-semibold uppercase text-slate-400">
+                    {item.subLabel}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-slate-500">
+                <strong className="text-[#071B2B]">
+                  {item.total.toLocaleString("id-ID")}
+                </strong>{" "}
+                ({percent}%)
+              </span>
+            </>
+          );
+
+          if (onSelectKey) {
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectKey(isSelected ? null : item.key)}
+                onMouseEnter={() => setHoveredKey(item.key)}
+                onFocus={() => setHoveredKey(item.key)}
+                onBlur={() => setHoveredKey(null)}
+                style={{ opacity: dimmed ? 0.45 : 1 }}
+                className={`group/legend flex w-full items-center justify-between gap-2 rounded-xl text-left transition-all duration-150 ${
+                  compact ? "px-2 py-1" : "px-2.5 py-1.5"
+                } ${
+                  isSelected
+                    ? "bg-[#B9E4E8]/35 ring-1 ring-[#167D8D]/40"
+                    : "hover:translate-x-0.5 hover:bg-[#EEEEEE]/60"
+                }`}
+              >
+                {rowContent}
+              </button>
+            );
+          }
+
+          return (
+            <div
+              key={item.key}
+              tabIndex={0}
+              onMouseEnter={() => setHoveredKey(item.key)}
+              onFocus={() => setHoveredKey(item.key)}
+              onBlur={() => setHoveredKey(null)}
+              style={{ opacity: dimmed ? 0.45 : 1 }}
+              className={`group/legend flex w-full items-center justify-between gap-2 rounded-xl transition-all duration-150 hover:translate-x-0.5 hover:bg-[#EEEEEE]/60 focus:outline-none focus:ring-2 focus:ring-[#167D8D]/30 ${
+                compact ? "px-2 py-1" : "px-2.5 py-1.5"
+              }`}
+            >
+              {rowContent}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function TrendLineChart({
   data,
   animKey,
@@ -886,7 +1237,7 @@ function TrendLineChart({
         : "-translate-x-1/2";
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="rounded-lg bg-[#EEEEEE] px-2.5 py-1 text-slate-600 transition-colors hover:bg-slate-200/80">
           Total:{" "}
@@ -909,181 +1260,183 @@ function TrendLineChart({
         </span>
       </div>
 
-      <div
-        className="relative select-none"
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoverIndex(null)}
-      >
-        <svg
-          key={animKey}
-          viewBox={`0 0 ${width} ${height}`}
-          className="h-56 w-full"
-          role="img"
-          aria-label={ariaLabel}
+      <div className="flex flex-1 items-center">
+        <div
+          className="relative w-full select-none"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIndex(null)}
         >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={lineColor} stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#B9E4E8" stopOpacity="0.03" />
-            </linearGradient>
-          </defs>
+          <svg
+            key={animKey}
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-56 w-full"
+            role="img"
+            aria-label={ariaLabel}
+          >
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={lineColor} stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#B9E4E8" stopOpacity="0.03" />
+              </linearGradient>
+            </defs>
 
-          {ticks.map((tick) => {
-            const y = padTop + chartH - (tick / maxVal) * chartH;
-            return (
-              <g key={tick}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={width - padRight}
-                  y2={y}
-                  stroke="#EEEEEE"
-                  strokeWidth="1"
-                />
-                <text
-                  x={padLeft - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="fill-slate-400 text-[10px]"
-                >
-                  {tick}
-                </text>
-              </g>
-            );
-          })}
+            {ticks.map((tick) => {
+              const y = padTop + chartH - (tick / maxVal) * chartH;
+              return (
+                <g key={tick}>
+                  <line
+                    x1={padLeft}
+                    y1={y}
+                    x2={width - padRight}
+                    y2={y}
+                    stroke="#EEEEEE"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={padLeft - 8}
+                    y={y + 4}
+                    textAnchor="end"
+                    className="fill-slate-400 text-[10px]"
+                  >
+                    {tick}
+                  </text>
+                </g>
+              );
+            })}
 
-          <path
-            d={areaPath}
-            fill={`url(#${gradientId})`}
-            className="edw-mgmt-area-fade"
-          />
+            <path
+              d={areaPath}
+              fill={`url(#${gradientId})`}
+              className="edw-mgmt-area-fade"
+            />
+
+            {activePoint && (
+              <line
+                x1={activePoint.x}
+                y1={padTop}
+                x2={activePoint.x}
+                y2={padTop + chartH}
+                stroke={lineColor}
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                opacity="0.7"
+              />
+            )}
+
+            <path
+              d={linePath}
+              pathLength={1}
+              fill="none"
+              stroke={lineColor}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="edw-mgmt-draw-line"
+            />
+
+            {points.map((point, idx) => {
+              const isHovered = hoverIndex === idx;
+              const isLatest = idx === points.length - 1;
+              return (
+                <g key={point.month}>
+                  {isLatest && (
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={5}
+                      fill={lineColor}
+                      className="edw-mgmt-dot-ripple"
+                    />
+                  )}
+                  {isHovered && (
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={10}
+                      fill={lineColor}
+                      opacity="0.16"
+                    />
+                  )}
+                  <circle
+                    cx={point.x}
+                    cy={point.y}
+                    r={isHovered ? 5.5 : 3.5}
+                    fill={isHovered ? "#071B2B" : "#FFFFFF"}
+                    stroke={lineColor}
+                    strokeWidth="2.5"
+                    style={{ transition: "r 150ms ease, fill 150ms ease" }}
+                  />
+                  {point.total > 0 && (
+                    <text
+                      x={point.x}
+                      y={point.y - 10}
+                      textAnchor="middle"
+                      className={`text-[10px] font-semibold transition-colors ${
+                        isHovered ? "fill-[#071B2B]" : "fill-slate-500"
+                      }`}
+                    >
+                      {point.total}
+                    </text>
+                  )}
+                  {(idx % 2 === 0 || isLatest) && (
+                    <text
+                      x={point.x}
+                      y={height - 10}
+                      textAnchor="middle"
+                      className={`text-[10px] transition-colors ${
+                        isHovered
+                          ? "fill-[#071B2B] font-semibold"
+                          : "fill-slate-400"
+                      }`}
+                    >
+                      {formatMonthLabel(point.month)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
 
           {activePoint && (
-            <line
-              x1={activePoint.x}
-              y1={padTop}
-              x2={activePoint.x}
-              y2={padTop + chartH}
-              stroke={lineColor}
-              strokeWidth="1"
-              strokeDasharray="3 3"
-              opacity="0.7"
-            />
-          )}
-
-          <path
-            d={linePath}
-            pathLength={1}
-            fill="none"
-            stroke={lineColor}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="edw-mgmt-draw-line"
-          />
-
-          {points.map((point, idx) => {
-            const isHovered = hoverIndex === idx;
-            const isLatest = idx === points.length - 1;
-            return (
-              <g key={point.month}>
-                {isLatest && (
-                  <circle
-                    cx={point.x}
-                    cy={point.y}
-                    r={5}
-                    fill={lineColor}
-                    className="edw-mgmt-dot-ripple"
-                  />
-                )}
-                {isHovered && (
-                  <circle
-                    cx={point.x}
-                    cy={point.y}
-                    r={10}
-                    fill={lineColor}
-                    opacity="0.16"
-                  />
-                )}
-                <circle
-                  cx={point.x}
-                  cy={point.y}
-                  r={isHovered ? 5.5 : 3.5}
-                  fill={isHovered ? "#071B2B" : "#FFFFFF"}
-                  stroke={lineColor}
-                  strokeWidth="2.5"
-                  style={{ transition: "r 150ms ease, fill 150ms ease" }}
-                />
-                {point.total > 0 && (
-                  <text
-                    x={point.x}
-                    y={point.y - 10}
-                    textAnchor="middle"
-                    className={`text-[10px] font-semibold transition-colors ${
-                      isHovered ? "fill-[#071B2B]" : "fill-slate-500"
-                    }`}
-                  >
-                    {point.total}
-                  </text>
-                )}
-                {(idx % 2 === 0 || isLatest) && (
-                  <text
-                    x={point.x}
-                    y={height - 10}
-                    textAnchor="middle"
-                    className={`text-[10px] transition-colors ${
-                      isHovered
-                        ? "fill-[#071B2B] font-semibold"
-                        : "fill-slate-400"
-                    }`}
-                  >
-                    {formatMonthLabel(point.month)}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-
-        {activePoint && (
-          <div
-            className={`pointer-events-none absolute z-20 whitespace-nowrap rounded-xl border border-white/10 bg-[#071B2B] px-3 py-2 text-xs text-white shadow-lg transition-[left,top] duration-75 ${tooltipAlignClass}`}
-            style={{
-              left:
-                percentX >= 18 && percentX <= 82 ? `${percentX}%` : undefined,
-              top:
-                percentY < 35
-                  ? "calc(35% + 12px)"
-                  : `calc(${percentY}% - 58px)`,
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <span className="font-semibold">
-                {formatMonthLabel(activePoint.month)}
-              </span>
-              <span className="tabular-nums text-[#B9E4E8]">
-                {activePoint.total.toLocaleString("id-ID")} {unitLabel}
-              </span>
-            </div>
-            {delta !== null && (
-              <p
-                className={`mt-0.5 text-[10px] ${
-                  delta > 0
-                    ? "text-emerald-300"
+            <div
+              className={`pointer-events-none absolute z-20 whitespace-nowrap rounded-xl border border-white/10 bg-[#071B2B] px-3 py-2 text-xs text-white shadow-lg transition-[left,top] duration-75 ${tooltipAlignClass}`}
+              style={{
+                left:
+                  percentX >= 18 && percentX <= 82 ? `${percentX}%` : undefined,
+                top:
+                  percentY < 35
+                    ? "calc(35% + 12px)"
+                    : `calc(${percentY}% - 58px)`,
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">
+                  {formatMonthLabel(activePoint.month)}
+                </span>
+                <span className="tabular-nums text-[#B9E4E8]">
+                  {activePoint.total.toLocaleString("id-ID")} {unitLabel}
+                </span>
+              </div>
+              {delta !== null && (
+                <p
+                  className={`mt-0.5 text-[10px] ${
+                    delta > 0
+                      ? "text-emerald-300"
+                      : delta < 0
+                        ? "text-rose-300"
+                        : "text-slate-300"
+                  }`}
+                >
+                  {delta > 0
+                    ? `+${delta} dari bulan lalu`
                     : delta < 0
-                      ? "text-rose-300"
-                      : "text-slate-300"
-                }`}
-              >
-                {delta > 0
-                  ? `+${delta} dari bulan lalu`
-                  : delta < 0
-                    ? `${delta} dari bulan lalu`
-                    : "Sama dengan bulan lalu"}
-              </p>
-            )}
-          </div>
-        )}
+                      ? `${delta} dari bulan lalu`
+                      : "Sama dengan bulan lalu"}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1430,17 +1783,21 @@ function StatusDistributionChart({
   }));
 
   return (
-    <div className="space-y-2">
-      <HorizontalBarDistribution
+    <div className="flex flex-1 flex-col justify-center gap-2.5">
+      <DonutChart
         items={items}
-        unitLabel="dokumen"
+        totalLabel="dokumen"
         emptyLabel="Belum ada data status dokumen"
+        ariaLabel="Donut chart distribusi status dokumen"
         animKey={animKey}
+        size={156}
+        layout="side-by-side"
+        compact
         activeKey={activeStatus}
         onSelectKey={onSelectStatus}
       />
-      <p className="pt-1 text-[11px] text-slate-400">
-        Klik status untuk memfilter tabel Recent Documents.
+      <p className="text-[11px] text-slate-400">
+        Klik segmen atau status untuk memfilter tabel Recent Documents.
       </p>
     </div>
   );
@@ -1461,12 +1818,18 @@ function ClassificationDistributionChart({
   }));
 
   return (
-    <HorizontalBarDistribution
-      items={items}
-      unitLabel="dokumen"
-      emptyLabel="Belum ada data klasifikasi dokumen"
-      animKey={animKey}
-    />
+    <div className="flex flex-1 flex-col justify-center">
+      <DonutChart
+        items={items}
+        totalLabel="dokumen"
+        emptyLabel="Belum ada data klasifikasi dokumen"
+        ariaLabel="Donut chart distribusi klasifikasi keamanan dokumen"
+        animKey={animKey}
+        size={156}
+        layout="stacked"
+        compact
+      />
+    </div>
   );
 }
 
@@ -1485,12 +1848,126 @@ function WorkspaceDistributionChart({
   }));
 
   return (
-    <HorizontalBarDistribution
-      items={items}
-      unitLabel="dokumen"
-      emptyLabel="Belum ada data workspace dokumen"
-      animKey={animKey}
-    />
+    <div className="flex flex-1 flex-col justify-center">
+      <DonutChart
+        items={items}
+        totalLabel="dokumen"
+        emptyLabel="Belum ada data workspace dokumen"
+        ariaLabel="Donut chart distribusi workspace dokumen"
+        animKey={animKey}
+        size={156}
+        layout="stacked"
+        compact
+      />
+    </div>
+  );
+}
+
+function ManagementReviewOverview({
+  breakdown,
+  total,
+  animKey,
+}: {
+  breakdown: Array<{ status: string; total: number }>;
+  total: number;
+  animKey: number;
+}) {
+  const [hoveredStatus, setHoveredStatus] = useState<string | null>(null);
+
+  const donutItems = useMemo(
+    () =>
+      breakdown.map((item) => {
+        const meta = MANAGEMENT_REVIEW_META[item.status] ?? {
+          label: formatEnumLabel(item.status),
+          color: "#167D8D",
+        };
+        return {
+          key: item.status,
+          label: meta.label,
+          total: item.total,
+          color: meta.color,
+        };
+      }),
+    [breakdown],
+  );
+
+  return (
+    <div
+      className="grid gap-6 lg:grid-cols-[200px_1fr] lg:items-center"
+      onMouseLeave={() => setHoveredStatus(null)}
+    >
+      <div className="flex justify-center">
+        <DonutChart
+          items={donutItems}
+          totalLabel="record"
+          emptyLabel="Belum ada record review"
+          ariaLabel="Donut chart ringkasan status management review"
+          animKey={animKey}
+          size={184}
+          hideLegend
+          showEmptyRing
+          controlledHoveredKey={hoveredStatus}
+          onHoverChange={setHoveredStatus}
+        />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {breakdown.map((item, idx) => {
+          const meta = MANAGEMENT_REVIEW_META[item.status] ?? {
+            label: formatEnumLabel(item.status),
+            color: "#167D8D",
+            badgeClass: "bg-slate-100 text-slate-700",
+            description: "",
+          };
+          const pct = total > 0 ? Math.round((item.total / total) * 100) : 0;
+          const isHovered = hoveredStatus === item.status;
+          const dimmed = hoveredStatus !== null && !isHovered;
+
+          return (
+            <div
+              key={item.status}
+              tabIndex={0}
+              onMouseEnter={() => setHoveredStatus(item.status)}
+              onFocus={() => setHoveredStatus(item.status)}
+              onBlur={() => setHoveredStatus(null)}
+              style={{
+                animationDelay: `${idx * 45}ms`,
+                opacity: dimmed ? 0.55 : 1,
+                borderColor: isHovered ? meta.color : undefined,
+              }}
+              className="edw-mgmt-rise rounded-xl border border-slate-200/80 bg-[#EEEEEE]/20 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-[#167D8D]/30"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                >
+                  {meta.label}
+                </span>
+                <span className="text-xs font-semibold tabular-nums text-slate-500">
+                  {pct}%
+                </span>
+              </div>
+              <p className="mt-3 text-2xl font-bold tabular-nums text-[#071B2B]">
+                <AnimatedNumber value={item.total} duration={500} />
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {meta.description}
+              </p>
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#EEEEEE]">
+                <div
+                  className="edw-mgmt-grow-x h-full rounded-full"
+                  style={{
+                    width: `${item.total > 0 ? Math.max(pct, 3) : 0}%`,
+                    backgroundColor: meta.color,
+                    animationDelay: `${120 + idx * 55}ms`,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -1782,7 +2259,7 @@ export default function ManagementDashboard({
     }
 
     if (revealStep < TOTAL_REVEAL_STEPS) {
-      // 6 KPI cards cepat beruntun (60ms), lalu tiap panel besar (120ms)
+      // KPI cards cepat beruntun (60ms), lalu tiap panel besar (120ms)
       const stepDelay = revealStep < KPI_DEFINITIONS.length ? 60 : 120;
       const timer = window.setTimeout(() => {
         setRevealStep((prev) => Math.min(prev + 1, TOTAL_REVEAL_STEPS));
@@ -2232,11 +2709,11 @@ export default function ManagementDashboard({
 
       {/* 3. Document Analytics (Step 8..12) */}
       <section aria-label="Document Analytics" className="space-y-6">
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 lg:grid-cols-12">
           {isPanelReady(REVEAL_STEPS.UPLOAD_TREND) && report ? (
             <InteractivePanel
               id="mgmt-upload-trend-section"
-              className="lg:col-span-2"
+              className="lg:col-span-7"
             >
               <div className="mb-4">
                 <h2 className="text-base font-bold text-[#071B2B]">
@@ -2260,8 +2737,8 @@ export default function ManagementDashboard({
           ) : (
             <PanelLoadingCard
               id="mgmt-upload-trend-section"
-              className="lg:col-span-2"
-              minHeightClass="min-h-[340px]"
+              className="lg:col-span-7"
+              minHeightClass="min-h-[360px]"
               title="Document Upload Trend (12 Months)"
               subtitle="Jumlah dokumen baru per bulan seluruh perusahaan (Asia/Jakarta)"
               state={getLoadingState(REVEAL_STEPS.UPLOAD_TREND)}
@@ -2271,6 +2748,7 @@ export default function ManagementDashboard({
           {isPanelReady(REVEAL_STEPS.STATUS_DIST) && report ? (
             <InteractivePanel
               id="mgmt-status-distribution-section"
+              className="lg:col-span-5"
               highlighted={
                 highlightedPanel === "mgmt-status-distribution-section"
               }
@@ -2306,7 +2784,8 @@ export default function ManagementDashboard({
           ) : (
             <PanelLoadingCard
               id="mgmt-status-distribution-section"
-              minHeightClass="min-h-[340px]"
+              className="lg:col-span-5"
+              minHeightClass="min-h-[360px]"
               title="Document Status"
               subtitle="Komposisi status dokumen perusahaan"
               state={getLoadingState(REVEAL_STEPS.STATUS_DIST)}
@@ -2425,7 +2904,7 @@ export default function ManagementDashboard({
               </span>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-3">
+            <div className="grid gap-6 lg:grid-cols-3 lg:items-start">
               <div className="lg:col-span-2">
                 <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Monthly Approval Activity (12 Months)
@@ -2440,16 +2919,20 @@ export default function ManagementDashboard({
                 <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Approval Status Distribution
                 </p>
-                <HorizontalBarDistribution
+                <DonutChart
                   items={report.approvals.byStatus.map((bucket) => ({
                     key: bucket.status,
                     label: formatEnumLabel(bucket.status),
                     total: bucket.total,
                     color: APPROVAL_STATUS_COLORS[bucket.status] ?? "#167D8D",
                   }))}
-                  unitLabel="pengajuan"
+                  totalLabel="pengajuan"
                   emptyLabel="Belum ada pengajuan approval"
+                  ariaLabel="Donut chart distribusi status approval"
                   animKey={animKey}
+                  size={152}
+                  layout="stacked"
+                  compact
                 />
               </div>
             </div>
@@ -2531,9 +3014,9 @@ export default function ManagementDashboard({
               </div>
             </div>
 
-            {/* Management Review Status Breakdown */}
+            {/* Management Review Status Breakdown (Donut + 4 Status Cards) */}
             <div className="mt-6 border-t border-slate-100 pt-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Management Review Status
                 </p>
@@ -2547,55 +3030,11 @@ export default function ManagementDashboard({
                 </span>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {managementReviewBreakdown.map((item, idx) => {
-                  const meta = MANAGEMENT_REVIEW_META[item.status] ?? {
-                    label: formatEnumLabel(item.status),
-                    color: "#167D8D",
-                    badgeClass: "bg-slate-100 text-slate-700",
-                    description: "",
-                  };
-                  const pct =
-                    totalManagementReview > 0
-                      ? Math.round((item.total / totalManagementReview) * 100)
-                      : 0;
-
-                  return (
-                    <div
-                      key={item.status}
-                      style={{ animationDelay: `${idx * 45}ms` }}
-                      className="edw-mgmt-rise rounded-xl border border-slate-200/80 bg-[#EEEEEE]/20 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#167D8D]/35 hover:bg-white hover:shadow-sm"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
-                        >
-                          {meta.label}
-                        </span>
-                        <span className="text-xs font-semibold tabular-nums text-slate-500">
-                          {pct}%
-                        </span>
-                      </div>
-                      <p className="mt-3 text-2xl font-bold tabular-nums text-[#071B2B]">
-                        <AnimatedNumber value={item.total} duration={500} />
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        {meta.description}
-                      </p>
-                      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#EEEEEE]">
-                        <div
-                          className="edw-mgmt-grow-x h-full rounded-full"
-                          style={{
-                            width: `${item.total > 0 ? Math.max(pct, 3) : 0}%`,
-                            backgroundColor: meta.color,
-                            animationDelay: `${120 + idx * 55}ms`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <ManagementReviewOverview
+                breakdown={managementReviewBreakdown}
+                total={totalManagementReview}
+                animKey={animKey}
+              />
             </div>
           </InteractivePanel>
         ) : (

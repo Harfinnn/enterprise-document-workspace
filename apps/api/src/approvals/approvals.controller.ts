@@ -3,6 +3,7 @@ import {
   Param,
   Post,
   Req,
+  Res,
   UseGuards,
   Body,
   Get,
@@ -10,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 
 import { ApprovalsService } from './approvals.service.js';
 
@@ -179,6 +180,27 @@ export class ApprovalsController {
       approvalRequestId,
       req.user.id,
     );
+  }
+
+  @Get('requests/:approvalRequestId/working-copy/file')
+  @RequirePermissions('approval.read')
+  async getApprovalRequestWorkingCopyFile(
+    @Param('approvalRequestId') approvalRequestId: string,
+    @Req() req: Request & { user: { id: string } },
+    @Res() res: Response,
+  ) {
+    const file = await this.approvalsService.getApprovalRequestWorkingCopyFile(
+      approvalRequestId,
+      req.user.id,
+    );
+
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${encodeURIComponent(file.fileName)}"`,
+    );
+
+    return res.sendFile(file.filePath);
   }
 
   @Get('management-history')

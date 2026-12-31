@@ -3,9 +3,15 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   Logger,
 } from '@nestjs/common';
+
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -28,6 +34,7 @@ import {
 
 import { SettingsService } from '../settings/settings.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ApprovalWhatsappNotificationService } from './approval-whatsapp-notification.service.js';
 
 @Injectable()
 export class ApprovalsService {
@@ -38,6 +45,7 @@ export class ApprovalsService {
     private readonly documentsService: DocumentsService,
     private readonly settingsService: SettingsService,
     private readonly notificationsService: NotificationsService,
+    private readonly approvalNotificationService: ApprovalWhatsappNotificationService,
   ) {}
 
   private async createApprovalNotification(params: {
@@ -2667,7 +2675,12 @@ export class ApprovalsService {
         submittedBy: { select: { id: true, fullName: true, email: true } },
         workflow: { select: { id: true, name: true, version: true } },
         workingCopy: {
-          select: { id: true, originalFileName: true, status: true },
+          select: {
+            id: true,
+            originalFileName: true,
+            mimeType: true,
+            status: true,
+          },
         },
         steps: {
           orderBy: { stepOrder: 'asc' },
@@ -2724,6 +2737,101 @@ export class ApprovalsService {
         name: request.workflowName,
         version: request.workflowVersion,
       },
+    };
+  }
+
+  async getApprovalRequestWorkingCopyFile(
+    approvalRequestId: string,
+    userId: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        userRoles: { select: { role: { select: { code: true } } } },
+      },
+    });
+    if (!user?.isActive) {
+      throw new NotFoundException('Pengajuan tidak ditemukan.');
+    }
+
+    const request = await this.prisma.approvalRequest.findFirst({
+      where: { id: approvalRequestId, document: { deletedAt: null } },
+      select: {
+        id: true,
+        revisionType: true,
+        workingCopy: {
+          select: {
+            id: true,
+            originalFileName: true,
+            storageKey: true,
+            mimeType: true,
+            fileSize: true,
+            checksumSha256: true,
+          },
+        },
+      },
+    });
+
+    if (!request) {
+      throw new NotFoundException('Pengajuan tidak ditemukan.');
+    }
+
+    const isDocumentControl = user.userRoles.some(
+      ({ role }) => role.code === 'DOCUMENT_CONTROL',
+    );
+    const canReadAllDocumentControlRevision =
+      isDocumentControl && request.revisionType !== null;
+    const isVisibleInInbox = (await this.getInbox(userId)).data.some(
+      (item) => item.id === approvalRequestId,
+    );
+    if (!canReadAllDocumentControlRevision && !isVisibleInInbox) {
+      throw new NotFoundException('Pengajuan tidak ditemukan.');
+    }
+
+    if (!request.workingCopy) {
+      throw new NotFoundException(
+        'Working Copy tidak tersedia untuk pengajuan ini.',
+      );
+    }
+
+    const storageRoot = resolve(process.cwd(), 'storage');
+    const filePath = resolve(storageRoot, request.workingCopy.storageKey);
+
+    if (filePath === storageRoot || !filePath.startsWith(storageRoot + sep)) {
+      throw new BadRequestException('Lokasi Working Copy tidak valid.');
+    }
+
+    const fileStats = await stat(filePath).catch(() => null);
+    if (!fileStats || !fileStats.isFile()) {
+      throw new NotFoundException(
+        'File Working Copy tidak ditemukan di penyimpanan.',
+      );
+    }
+
+    const hash = createHash('sha256');
+    try {
+      for await (const chunk of createReadStream(filePath)) {
+        hash.update(chunk);
+      }
+    } catch {
+      throw new InternalServerErrorException(
+        'File Working Copy gagal dibaca untuk verifikasi integritas.',
+      );
+    }
+
+    const actualChecksum = hash.digest('hex');
+    if (actualChecksum !== request.workingCopy.checksumSha256) {
+      throw new InternalServerErrorException(
+        'Verifikasi integritas gagal. File Working Copy terindikasi telah berubah atau rusak.',
+      );
+    }
+
+    return {
+      filePath,
+      fileName: request.workingCopy.originalFileName,
+      mimeType: request.workingCopy.mimeType,
+      fileSize: request.workingCopy.fileSize.toString(),
     };
   }
 
@@ -3145,6 +3253,7 @@ export class ApprovalsService {
       where: { id: userId },
       select: {
         id: true,
+        fullName: true,
         isActive: true,
         departmentId: true,
         userRoles: {
@@ -3512,26 +3621,30 @@ export class ApprovalsService {
       isRevision: dto.revisionType !== null,
     });
 
-    await Promise.all(
-      recipientIds.map((recipientId) =>
-        this.createApprovalNotification({
-          recipientId,
-          type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
-          title: 'Pengajuan Dokumen Baru',
-          message: `Dokumen ${document.documentNumber} - ${document.title} menunggu persetujuan Anda.`,
-          data: {
-            approvalRequestId: result.id,
-            documentId: document.id,
-            documentNumber: document.documentNumber,
-            documentTitle: document.title,
-            workingCopyId,
-            stepOrder: firstStep.stepOrder,
-            stepName: firstStep.name,
-            revisionType: dto.revisionType ?? null,
-          },
-        }),
-      ),
-    );
+    await this.approvalNotificationService.notifyEvent({
+      event: 'APPROVAL_ASSIGNED',
+      recipientIds,
+      type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
+      title: 'Pengajuan Dokumen Baru',
+      message: `Dokumen ${document.documentNumber} - ${document.title} menunggu persetujuan Anda.`,
+      approvalRequestId: result.id,
+      transitionId: `submit-step-${firstStep.stepOrder}`,
+      documentNumber: document.documentNumber,
+      documentTitle: document.title,
+      stepOrder: firstStep.stepOrder,
+      stepName: firstStep.name,
+      actorName: user.fullName,
+      data: {
+        approvalRequestId: result.id,
+        documentId: document.id,
+        documentNumber: document.documentNumber,
+        documentTitle: document.title,
+        workingCopyId,
+        stepOrder: firstStep.stepOrder,
+        stepName: firstStep.name,
+        revisionType: dto.revisionType ?? null,
+      },
+    });
 
     return {
       message: 'Working Copy berhasil diajukan untuk approval.',
@@ -3831,7 +3944,7 @@ export class ApprovalsService {
       // SAVE ACTION HISTORY
       // ==========================================
 
-      await tx.approvalActionLog.create({
+      const actionLog = await tx.approvalActionLog.create({
         data: {
           approvalRequestId,
           actorUserId: userId,
@@ -3843,6 +3956,7 @@ export class ApprovalsService {
       });
 
       return {
+        actionLogId: actionLog?.id ?? `approve-step-${currentStep.stepOrder}`,
         approvalRequestId,
         stepOrder: currentStep.stepOrder,
         stepName: currentStep.stepName,
@@ -3858,6 +3972,8 @@ export class ApprovalsService {
       };
     });
 
+    const { actionLogId, ...approveResponseData } = result;
+
     // ==========================================
     // AUDIT LOG
     // ==========================================
@@ -3867,7 +3983,7 @@ export class ApprovalsService {
       action: 'APPROVAL_STEP_APPROVED',
       entityType: 'ApprovalRequest',
       entityId: approvalRequestId,
-      metadata: result,
+      metadata: approveResponseData,
     });
 
     // ==========================================
@@ -3909,12 +4025,19 @@ export class ApprovalsService {
 
       if (approvalRequest) {
         // Semua tahapan sudah selesai.
-        if (result.status === 'APPROVED') {
-          await this.createApprovalNotification({
-            recipientId: approvalRequest.submittedById,
+        if (approveResponseData.status === 'APPROVED') {
+          await this.approvalNotificationService.notifyEvent({
+            event: 'APPROVAL_COMPLETED',
+            recipientIds: [approvalRequest.submittedById],
             type: NotificationType.DOCUMENT_APPROVAL_RESULT,
             title: 'Dokumen Disetujui',
             message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} telah disetujui.`,
+            approvalRequestId,
+            transitionId: actionLogId,
+            documentNumber: approvalRequest.document.documentNumber,
+            documentTitle: approvalRequest.document.title,
+            actorName: approveResponseData.actedBy.fullName,
+            comments: comments || null,
             data: {
               approvalRequestId,
               documentId: approvalRequest.document.id,
@@ -3926,7 +4049,7 @@ export class ApprovalsService {
           // Lanjutkan ke tahapan approval berikutnya.
           const nextStep = approvalRequest.steps[0];
 
-          if (nextStep.approverRoleId) {
+          if (nextStep?.approverRoleId) {
             const recipientIds = await this.getApprovalStepRecipientIds({
               approverRoleId: nextStep.approverRoleId,
               assignedUserId: nextStep.assignedUserId,
@@ -3936,23 +4059,27 @@ export class ApprovalsService {
               isRevision: approvalRequest.revisionType !== null,
             });
 
-            await Promise.all(
-              recipientIds.map((recipientId) =>
-                this.createApprovalNotification({
-                  recipientId,
-                  type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
-                  title: 'Menunggu Persetujuan Dokumen',
-                  message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} menunggu persetujuan Anda.`,
-                  data: {
-                    approvalRequestId,
-                    documentId: approvalRequest.document.id,
-                    documentNumber: approvalRequest.document.documentNumber,
-                    stepOrder: nextStep.stepOrder,
-                    stepName: nextStep.stepName,
-                  },
-                }),
-              ),
-            );
+            await this.approvalNotificationService.notifyEvent({
+              event: 'APPROVAL_ASSIGNED',
+              recipientIds,
+              type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
+              title: 'Menunggu Persetujuan Dokumen',
+              message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} menunggu persetujuan Anda.`,
+              approvalRequestId,
+              transitionId: actionLogId,
+              documentNumber: approvalRequest.document.documentNumber,
+              documentTitle: approvalRequest.document.title,
+              stepOrder: nextStep.stepOrder,
+              stepName: nextStep.stepName,
+              actorName: approveResponseData.actedBy.fullName,
+              data: {
+                approvalRequestId,
+                documentId: approvalRequest.document.id,
+                documentNumber: approvalRequest.document.documentNumber,
+                stepOrder: nextStep.stepOrder,
+                stepName: nextStep.stepName,
+              },
+            });
           }
         }
       }
@@ -3965,10 +4092,10 @@ export class ApprovalsService {
 
     return {
       message:
-        result.status === 'APPROVED'
+        approveResponseData.status === 'APPROVED'
           ? 'Seluruh tahapan approval berhasil diselesaikan.'
           : 'Tahapan approval berhasil disetujui.',
-      data: result,
+      data: approveResponseData,
     };
   }
 
@@ -4178,7 +4305,7 @@ export class ApprovalsService {
       // SAVE ACTION HISTORY
       // ==========================================
 
-      await tx.approvalActionLog.create({
+      const actionLog = await tx.approvalActionLog.create({
         data: {
           approvalRequestId,
           actorUserId: userId,
@@ -4190,6 +4317,7 @@ export class ApprovalsService {
       });
 
       return {
+        actionLogId: actionLog?.id ?? `reject-step-${currentStep.stepOrder}`,
         approvalRequestId,
         stepOrder: currentStep.stepOrder,
         stepName: currentStep.stepName,
@@ -4200,6 +4328,8 @@ export class ApprovalsService {
       };
     });
 
+    const { actionLogId, ...rejectResponseData } = result;
+
     // ==========================================
     // AUDIT LOG
     // ==========================================
@@ -4209,7 +4339,7 @@ export class ApprovalsService {
       action: 'APPROVAL_STEP_REJECTED',
       entityType: 'ApprovalRequest',
       entityId: approvalRequestId,
-      metadata: result,
+      metadata: rejectResponseData,
     });
 
     // ==========================================
@@ -4231,17 +4361,26 @@ export class ApprovalsService {
       });
 
       if (approvalRequest) {
-        await this.createApprovalNotification({
-          recipientId: approvalRequest.submittedById,
+        await this.approvalNotificationService.notifyEvent({
+          event: 'APPROVAL_REJECTED',
+          recipientIds: [approvalRequest.submittedById],
           type: NotificationType.DOCUMENT_APPROVAL_RESULT,
           title: 'Pengajuan Dokumen Ditolak',
           message: `Dokumen ${approvalRequest.document.documentNumber} - ${approvalRequest.document.title} ditolak. Silakan periksa catatan penolakan.`,
+          approvalRequestId,
+          transitionId: actionLogId,
+          documentNumber: approvalRequest.document.documentNumber,
+          documentTitle: approvalRequest.document.title,
+          stepOrder: rejectResponseData.stepOrder,
+          stepName: rejectResponseData.stepName,
+          actorName: rejectResponseData.actedBy.fullName,
+          comments: rejectResponseData.comments,
           data: {
             approvalRequestId,
             documentId: approvalRequest.document.id,
             documentNumber: approvalRequest.document.documentNumber,
             status: 'REJECTED',
-            comments: result.comments,
+            comments: rejectResponseData.comments,
           },
         });
       }
@@ -4254,7 +4393,7 @@ export class ApprovalsService {
 
     return {
       message: 'Approval berhasil ditolak.',
-      data: result,
+      data: rejectResponseData,
     };
   }
 
@@ -4603,6 +4742,7 @@ export class ApprovalsService {
         where: { id: userId },
         select: {
           id: true,
+          fullName: true,
           isActive: true,
           departmentId: true,
           userRoles: {
@@ -4632,6 +4772,8 @@ export class ApprovalsService {
           document: {
             select: {
               id: true,
+              documentNumber: true,
+              title: true,
               departmentId: true,
             },
           },
@@ -4801,7 +4943,7 @@ export class ApprovalsService {
       // 10. SAVE IMMUTABLE ACTION HISTORY
       // ==========================================
 
-      await tx.approvalActionLog.create({
+      const actionLog = await tx.approvalActionLog.create({
         data: {
           approvalRequestId,
           actorUserId: userId,
@@ -4813,17 +4955,40 @@ export class ApprovalsService {
       });
 
       return {
-        approvalRequestId,
-        status: 'IN_PROGRESS',
-        fromStep: {
-          stepOrder: currentStep.stepOrder,
-          stepName: currentStep.stepName,
+        responseData: {
+          approvalRequestId,
+          status: 'IN_PROGRESS',
+          fromStep: {
+            stepOrder: currentStep.stepOrder,
+            stepName: currentStep.stepName,
+          },
+          targetStep: {
+            stepOrder: targetStep.stepOrder,
+            stepName: targetStep.stepName,
+          },
+          comments,
         },
-        targetStep: {
-          stepOrder: targetStep.stepOrder,
-          stepName: targetStep.stepName,
+        notificationContext: {
+          actionLogId:
+            actionLog?.id ??
+            `rollback-${currentStep.stepOrder}-to-${targetStep.stepOrder}`,
+          actorName: user.fullName,
+          document: {
+            id: approvalRequest.document.id,
+            documentNumber: approvalRequest.document.documentNumber,
+            title: approvalRequest.document.title,
+            departmentId: approvalRequest.document.departmentId,
+          },
+          isRevision: isRevisionRequest,
+          targetStep: {
+            stepOrder: targetStep.stepOrder,
+            stepName: targetStep.stepName,
+            approverRoleId: targetStep.approverRoleId,
+            assignedUserId: targetStep.assignedUserId,
+            departmentScope: targetStep.departmentScope,
+            specificDepartmentId: targetStep.specificDepartmentId,
+          },
         },
-        comments,
       };
     });
 
@@ -4836,12 +5001,61 @@ export class ApprovalsService {
       action: 'APPROVAL_ROLLED_BACK',
       entityType: 'ApprovalRequest',
       entityId: approvalRequestId,
-      metadata: result,
+      metadata: result.responseData,
     });
+
+    // ==========================================
+    // 12. NOTIFY TARGET STEP APPROVER (IN-APP + WA)
+    // ==========================================
+
+    try {
+      const { notificationContext } = result;
+      if (notificationContext.targetStep.approverRoleId) {
+        const recipientIds = await this.getApprovalStepRecipientIds({
+          approverRoleId: notificationContext.targetStep.approverRoleId,
+          assignedUserId: notificationContext.targetStep.assignedUserId,
+          departmentScope: notificationContext.targetStep.departmentScope,
+          specificDepartmentId:
+            notificationContext.targetStep.specificDepartmentId,
+          documentDepartmentId: notificationContext.document.departmentId,
+          isRevision: notificationContext.isRevision,
+        });
+
+        await this.approvalNotificationService.notifyEvent({
+          event: 'APPROVAL_ROLLBACK',
+          recipientIds,
+          type: NotificationType.DOCUMENT_APPROVAL_REQUEST,
+          title: 'Dokumen Dikembalikan ke Tahap Sebelumnya',
+          message: `Dokumen ${notificationContext.document.documentNumber} - ${notificationContext.document.title} dikembalikan ke tahap ${notificationContext.targetStep.stepName}.`,
+          approvalRequestId,
+          transitionId: notificationContext.actionLogId,
+          documentNumber: notificationContext.document.documentNumber,
+          documentTitle: notificationContext.document.title,
+          stepOrder: notificationContext.targetStep.stepOrder,
+          stepName: notificationContext.targetStep.stepName,
+          actorName: notificationContext.actorName,
+          comments,
+          data: {
+            approvalRequestId,
+            documentId: notificationContext.document.id,
+            documentNumber: notificationContext.document.documentNumber,
+            stepOrder: notificationContext.targetStep.stepOrder,
+            stepName: notificationContext.targetStep.stepName,
+            comments,
+            status: 'ROLLED_BACK',
+          },
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Gagal memproses notifikasi rollback approval ${approvalRequestId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
 
     return {
       message: 'Approval berhasil dikembalikan ke tahapan sebelumnya.',
-      data: result,
+      data: result.responseData,
     };
   }
 }

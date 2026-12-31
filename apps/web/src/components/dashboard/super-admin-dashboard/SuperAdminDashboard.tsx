@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -108,6 +109,101 @@ const KPI_LOADING_META: ReadonlyArray<{
   },
 ];
 
+const DONUT_FALLBACK_COLORS = [
+  "#167D8D",
+  "#071B2B",
+  "#0F9E8F",
+  "#56B0BE",
+  "#D97706",
+  "#64748B",
+  "#B9E4E8",
+  "#DC2626",
+  "#94A3B8",
+] as const;
+
+const DOCUMENT_STATUS_COLORS: Record<string, string> = {
+  PUBLISHED: "#167D8D",
+  APPROVED: "#0F9E8F",
+  IN_REVIEW: "#D97706",
+  PENDING_APPROVAL: "#EAB308",
+  DRAFT: "#64748B",
+  REJECTED: "#DC2626",
+  ARCHIVED: "#94A3B8",
+  OBSOLETE: "#071B2B",
+};
+
+const WORKING_COPY_STATUS_COLORS: Record<string, string> = {
+  ACTIVE: "#167D8D",
+  IN_PROGRESS: "#167D8D",
+  EDITING: "#56B0BE",
+  SAVED: "#0F4C5C",
+  LOCKED: "#0F4C5C",
+  READY: "#0F9E8F",
+  FINALIZED: "#0F9E8F",
+  COMMITTED: "#0F9E8F",
+  COMPLETED: "#0F9E8F",
+  PUBLISHED: "#0F9E8F",
+  SUBMITTED: "#B9E4E8",
+  RELEASED: "#B9E4E8",
+  DRAFT: "#64748B",
+  PENDING_REVIEW: "#D97706",
+  IN_REVIEW: "#D97706",
+  PENDING_APPROVAL: "#EAB308",
+  EXPIRED: "#D97706",
+  SUPERSEDED: "#94A3B8",
+  DISCARDED: "#94A3B8",
+  CANCELLED: "#94A3B8",
+  ARCHIVED: "#94A3B8",
+  FAILED: "#DC2626",
+  REJECTED: "#071B2B",
+};
+
+const APPROVAL_STATUS_COLORS: Record<string, string> = {
+  IN_PROGRESS: "#167D8D",
+  APPROVED: "#0F9E8F",
+  RETURNED: "#D97706",
+  REJECTED: "#071B2B",
+  CANCELLED: "#94A3B8",
+};
+
+const SIGNATURE_ARTIFACT_STATUS_COLORS: Record<string, string> = {
+  ACTIVE: "#167D8D",
+  READY: "#0F9E8F",
+  VALID: "#0F9E8F",
+  COMPLETED: "#0F9E8F",
+  FINALIZED: "#0F9E8F",
+  PROCESSING: "#56B0BE",
+  STAGING: "#B9E4E8",
+  PENDING: "#D97706",
+  REVOKED: "#DC2626",
+  FAILED: "#DC2626",
+  EXPIRED: "#64748B",
+  SUPERSEDED: "#94A3B8",
+  CANCELLED: "#94A3B8",
+  INVALID: "#071B2B",
+};
+
+const OUTBOX_STATUS_COLORS: Record<string, string> = {
+  PROCESSED: "#0F9E8F",
+  COMPLETED: "#0F9E8F",
+  SENT: "#167D8D",
+  PUBLISHED: "#167D8D",
+  PROCESSING: "#56B0BE",
+  PENDING: "#D97706",
+  RETRY: "#EAB308",
+  RETRYING: "#EAB308",
+  FAILED: "#DC2626",
+  DEAD_LETTER: "#071B2B",
+  CANCELLED: "#94A3B8",
+};
+
+const STORAGE_CATEGORY_COLORS: Record<string, string> = {
+  "Document Versions": "#071B2B",
+  "Working Copies": "#167D8D",
+  "Temporary Working Copies": "#D97706",
+  "Signature Artifacts": "#0F9E8F",
+};
+
 const DASHBOARD_KEYFRAMES = `
 @keyframes edw-sa-progress-sweep {
   0% { transform: translateX(-110%); }
@@ -116,6 +212,10 @@ const DASHBOARD_KEYFRAMES = `
 @keyframes edw-sa-rise-in {
   from { opacity: 0; transform: translateY(14px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes edw-sa-donut-sweep {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
 @keyframes edw-sa-grow-x {
   from { transform: scaleX(0); }
@@ -137,6 +237,11 @@ const DASHBOARD_KEYFRAMES = `
   opacity: 0;
   animation: edw-sa-rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+.edw-sa-donut-sweep {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  animation: edw-sa-donut-sweep 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.06s forwards;
+}
 .edw-sa-grow-x {
   transform-origin: left center;
   animation: edw-sa-grow-x 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -152,12 +257,14 @@ const DASHBOARD_KEYFRAMES = `
 @media (prefers-reduced-motion: reduce) {
   .edw-sa-progress-sweep,
   .edw-sa-rise,
+  .edw-sa-donut-sweep,
   .edw-sa-grow-x,
   .edw-sa-panel-highlight,
   .edw-sa-row-in {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+    stroke-dashoffset: 0 !important;
   }
 }
 `;
@@ -290,6 +397,59 @@ function getSeverityStyles(severity: OperationalAlertItem["severity"]) {
         label: "Info",
       };
   }
+}
+
+interface DonutChartItem {
+  key: string;
+  label: string;
+  subLabel?: string;
+  total: number;
+  color: string;
+  displayValue?: string;
+}
+
+function buildDonutColorItems(
+  items: StatusCountItem[],
+  colorMap: Record<string, string>,
+): DonutChartItem[] {
+  const usedActiveColors = new Set<string>();
+  const assigned = new Array<string>(items.length);
+
+  // Pass 1: prioritaskan warna semantik yang terdefinisi untuk status aktif
+  items.forEach((item, idx) => {
+    const mapped = colorMap[item.status.toUpperCase()];
+    if (mapped && item.count > 0 && !usedActiveColors.has(mapped)) {
+      assigned[idx] = mapped;
+      usedActiveColors.add(mapped);
+    }
+  });
+
+  // Pass 2: isi status tanpa mapping atau yang bertabrakan agar segmen tetap beda warna
+  items.forEach((item, idx) => {
+    if (assigned[idx]) return;
+    const mapped = colorMap[item.status.toUpperCase()];
+    if (item.count <= 0) {
+      assigned[idx] =
+        mapped ?? DONUT_FALLBACK_COLORS[idx % DONUT_FALLBACK_COLORS.length];
+      return;
+    }
+    const nextUnused = DONUT_FALLBACK_COLORS.find(
+      (candidate) => !usedActiveColors.has(candidate),
+    );
+    const chosen =
+      nextUnused ??
+      mapped ??
+      DONUT_FALLBACK_COLORS[idx % DONUT_FALLBACK_COLORS.length];
+    assigned[idx] = chosen;
+    usedActiveColors.add(chosen);
+  });
+
+  return items.map((item, idx) => ({
+    key: item.status,
+    label: formatStatusLabel(item.status),
+    total: item.count,
+    color: assigned[idx],
+  }));
 }
 
 function AnimatedNumber({
@@ -739,6 +899,324 @@ function SectionHeader({ icon, title, subtitle, action }: SectionHeaderProps) {
   );
 }
 
+function DonutChart({
+  items,
+  totalLabel,
+  emptyLabel,
+  ariaLabel,
+  animKey,
+  size = 156,
+  layout = "side-by-side",
+  compact = true,
+  centerTotalText,
+  compactCenter = false,
+}: {
+  items: DonutChartItem[];
+  totalLabel: string;
+  emptyLabel: string;
+  ariaLabel: string;
+  animKey: number;
+  size?: number;
+  layout?: "stacked" | "side-by-side";
+  compact?: boolean;
+  centerTotalText?: string;
+  compactCenter?: boolean;
+}) {
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const rawMaskId = useId();
+  const maskId = `edw-sa-donut-mask-${rawMaskId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  const total = useMemo(
+    () => items.reduce((sum, item) => sum + item.total, 0),
+    [items],
+  );
+
+  const cx = size / 2;
+  const cy = size / 2;
+  const baseStroke = Math.max(18, Math.round(size * 0.135));
+  const hoverStroke = baseStroke + 6;
+  const radius = size / 2 - hoverStroke / 2 - 4;
+  const circumference = 2 * Math.PI * radius;
+
+  const segments = useMemo(() => {
+    if (total <= 0) return [];
+    const nonZeroCount = items.filter((item) => item.total > 0).length;
+    const gap = nonZeroCount > 1 ? 2.5 : 0;
+    let currentOffset = 0;
+
+    return items.map((item) => {
+      const fraction = item.total / total;
+      const rawLength = fraction * circumference;
+      const visibleLength =
+        item.total <= 0
+          ? 0
+          : nonZeroCount === 1
+            ? circumference
+            : Math.max(rawLength - gap, rawLength * 0.65);
+      const dashOffset = -currentOffset;
+      currentOffset += rawLength;
+
+      return {
+        ...item,
+        percent: Math.min(100, Math.round(fraction * 100)),
+        visibleLength,
+        dashOffset,
+      };
+    });
+  }, [items, total, circumference]);
+
+  if (items.length === 0 || total === 0) {
+    return (
+      <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-[#EEEEEE] bg-slate-50/70 px-3 py-8 text-center text-xs text-slate-500">
+        {emptyLabel}
+      </div>
+    );
+  }
+
+  const focusedItem = hoveredKey
+    ? (items.find((item) => item.key === hoveredKey) ?? null)
+    : null;
+  const focusedPercent =
+    focusedItem && total > 0
+      ? Math.min(100, Math.round((focusedItem.total / total) * 100))
+      : 0;
+
+  const holeSize = Math.max(76, Math.round((radius - hoverStroke / 2) * 1.8));
+  const centerValueClass = compactCenter
+    ? "text-base font-bold leading-tight tabular-nums text-[#071B2B]"
+    : "text-2xl font-bold leading-none tabular-nums text-[#071B2B]";
+
+  const ringNode = (
+    <div
+      className="relative mx-auto shrink-0 select-none"
+      style={{ width: size, height: size }}
+      onMouseLeave={() => setHoveredKey(null)}
+    >
+      <svg
+        key={animKey}
+        viewBox={`0 0 ${size} ${size}`}
+        width={size}
+        height={size}
+        className="block"
+        role="img"
+        aria-label={ariaLabel}
+      >
+        <defs>
+          <mask
+            id={maskId}
+            maskUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width={size}
+            height={size}
+          >
+            <circle
+              cx={cx}
+              cy={cy}
+              r={radius}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth={hoverStroke + 8}
+              pathLength={1}
+              className="edw-sa-donut-sweep"
+            />
+          </mask>
+        </defs>
+
+        <circle
+          cx={cx}
+          cy={cy}
+          r={radius}
+          fill="none"
+          stroke="#EEEEEE"
+          strokeWidth={baseStroke}
+        />
+
+        <g transform={`rotate(-90 ${cx} ${cy})`} mask={`url(#${maskId})`}>
+          {segments.map((segment) => {
+            if (segment.total <= 0) return null;
+            const isHighlighted = hoveredKey === segment.key;
+            const dimmed = hoveredKey !== null && !isHighlighted;
+
+            return (
+              <circle
+                key={segment.key}
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="none"
+                stroke={segment.color}
+                strokeWidth={isHighlighted ? hoverStroke : baseStroke}
+                strokeDasharray={`${segment.visibleLength} ${circumference}`}
+                strokeDashoffset={segment.dashOffset}
+                strokeLinecap="butt"
+                style={{
+                  opacity: dimmed ? 0.3 : 1,
+                  transition: "stroke-width 180ms ease, opacity 180ms ease",
+                }}
+                onMouseEnter={() => setHoveredKey(segment.key)}
+              />
+            );
+          })}
+        </g>
+      </svg>
+
+      {/* Center Readout */}
+      <div
+        className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center px-1 text-center"
+        style={{ width: holeSize }}
+      >
+        {focusedItem ? (
+          <>
+            <p className={centerValueClass}>
+              {focusedItem.displayValue ?? formatNumber(focusedItem.total)}
+            </p>
+            <p className="mt-1 w-full truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              {focusedItem.label}
+            </p>
+            <p className="text-[10px] font-bold tabular-nums text-[#167D8D]">
+              {focusedPercent}%
+            </p>
+          </>
+        ) : (
+          <>
+            <p className={centerValueClass}>
+              {centerTotalText !== undefined ? (
+                centerTotalText
+              ) : (
+                <AnimatedNumber value={total} duration={550} />
+              )}
+            </p>
+            <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              {totalLabel}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className={
+        layout === "side-by-side"
+          ? `flex flex-col items-center sm:flex-row sm:items-center ${
+              compact ? "gap-4" : "gap-5"
+            }`
+          : "flex flex-col items-center gap-3.5"
+      }
+      onMouseLeave={() => setHoveredKey(null)}
+    >
+      {ringNode}
+
+      <div
+        className={`w-full min-w-0 flex-1 ${
+          compact ? "space-y-0.5" : "space-y-1.5"
+        }`}
+      >
+        {items.map((item) => {
+          const percent = formatPercent(item.total, total);
+          const isHighlighted = hoveredKey === item.key;
+          const dimmed = hoveredKey !== null && !isHighlighted;
+
+          return (
+            <div
+              key={item.key}
+              tabIndex={0}
+              onMouseEnter={() => setHoveredKey(item.key)}
+              onFocus={() => setHoveredKey(item.key)}
+              onBlur={() => setHoveredKey(null)}
+              style={{ opacity: dimmed ? 0.45 : 1 }}
+              className={`group/legend flex w-full items-center justify-between gap-2 rounded-xl transition-all duration-150 hover:translate-x-0.5 hover:bg-[#EEEEEE]/60 focus:outline-none focus:ring-2 focus:ring-[#167D8D]/30 ${
+                compact ? "px-2 py-1" : "px-2.5 py-1.5"
+              }`}
+            >
+              <span className="inline-flex min-w-0 items-center gap-2 text-xs">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10 transition-transform duration-200 group-hover/legend:scale-125"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span
+                  className={`truncate font-medium transition-colors ${
+                    isHighlighted ? "text-[#071B2B]" : "text-slate-700"
+                  }`}
+                >
+                  {item.label}
+                </span>
+                {item.subLabel && (
+                  <span className="shrink-0 text-[10px] font-semibold uppercase text-slate-400">
+                    {item.subLabel}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-slate-500">
+                <strong className="text-[#071B2B]">
+                  {item.displayValue ?? formatNumber(item.total)}
+                </strong>{" "}
+                ({percent}%)
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface StatusDistributionDonutProps {
+  title: string;
+  items: StatusCountItem[];
+  colorMap: Record<string, string>;
+  totalLabel: string;
+  emptyMessage: string;
+  ariaLabel: string;
+  animKey: number;
+}
+
+function StatusDistributionDonut({
+  title,
+  items,
+  colorMap,
+  totalLabel,
+  emptyMessage,
+  ariaLabel,
+  animKey,
+}: StatusDistributionDonutProps) {
+  const total = sumStatusCounts(items);
+  const donutItems = useMemo(() => {
+    const sorted = [...items].sort(
+      (a, b) => b.count - a.count || a.status.localeCompare(b.status),
+    );
+    return buildDonutColorItems(sorted, colorMap);
+  }, [items, colorMap]);
+
+  return (
+    <div className="flex h-full flex-col rounded-xl border border-[#EEEEEE] bg-white p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[#071B2B]">
+          {title}
+        </h3>
+        <span className="rounded-full bg-[#EEEEEE] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#071B2B]">
+          Total: <AnimatedNumber value={total} duration={500} />
+        </span>
+      </div>
+
+      <div className="flex flex-1 flex-col justify-center">
+        <DonutChart
+          items={donutItems}
+          totalLabel={totalLabel}
+          emptyLabel={emptyMessage}
+          ariaLabel={ariaLabel}
+          animKey={animKey}
+          size={156}
+          layout="side-by-side"
+          compact
+        />
+      </div>
+    </div>
+  );
+}
+
 interface StatusDistributionListProps {
   title: string;
   items: StatusCountItem[];
@@ -1115,6 +1593,57 @@ export default function SuperAdminDashboard({
     }, 1350);
   }, []);
 
+  const storageDonutData = useMemo(() => {
+    if (!data) return { items: [] as DonutChartItem[], totalBytes: 0n };
+    const rows = [
+      {
+        label: "Document Versions",
+        bytes: parseBytesToBigInt(
+          data.systemOperations.storage.documentVersionsBytes,
+        ),
+        color: STORAGE_CATEGORY_COLORS["Document Versions"],
+      },
+      {
+        label: "Working Copies",
+        bytes: parseBytesToBigInt(
+          data.systemOperations.storage.workingCopiesBytes,
+        ),
+        color: STORAGE_CATEGORY_COLORS["Working Copies"],
+      },
+      {
+        label: "Temporary Working Copies",
+        bytes: parseBytesToBigInt(
+          data.systemOperations.storage.temporaryWorkingCopiesBytes,
+        ),
+        color: STORAGE_CATEGORY_COLORS["Temporary Working Copies"],
+      },
+      {
+        label: "Signature Artifacts",
+        bytes: parseBytesToBigInt(
+          data.systemOperations.storage.signatureArtifactsBytes,
+        ),
+        color: STORAGE_CATEGORY_COLORS["Signature Artifacts"],
+      },
+    ];
+
+    const totalBytes = rows.reduce((sum, row) => sum + (row.bytes ?? 0n), 0n);
+
+    const items: DonutChartItem[] = rows.map((row) => {
+      const value = row.bytes ?? 0n;
+      return {
+        key: row.label,
+        label: row.label,
+        total: Number(value),
+        color: row.color,
+        displayValue: formatBytes(
+          row.bytes !== null ? row.bytes.toString() : null,
+        ),
+      };
+    });
+
+    return { items, totalBytes };
+  }, [data]);
+
   // Error penuh hanya saat load awal gagal & belum ada data sama sekali
   if (!loading && !refreshing && error && !data) {
     return (
@@ -1282,33 +1811,9 @@ export default function SuperAdminDashboard({
       ]
     : [];
 
-  const storageRows = data
-    ? [
-        {
-          label: "Document Versions",
-          bytes: data.systemOperations.storage.documentVersionsBytes,
-        },
-        {
-          label: "Working Copies",
-          bytes: data.systemOperations.storage.workingCopiesBytes,
-        },
-        {
-          label: "Temporary Working Copies",
-          bytes: data.systemOperations.storage.temporaryWorkingCopiesBytes,
-        },
-        {
-          label: "Signature Artifacts",
-          bytes: data.systemOperations.storage.signatureArtifactsBytes,
-        },
-      ]
-    : [];
-
-  const totalDbStorageBytes = storageRows
-    .reduce<bigint>(
-      (sum, row) => sum + (parseBytesToBigInt(row.bytes) ?? 0n),
-      0n,
-    )
-    .toString();
+  const totalDbStorageFormatted = formatBytes(
+    storageDonutData.totalBytes.toString(),
+  );
 
   const quickActions = data
     ? [
@@ -1371,7 +1876,6 @@ export default function SuperAdminDashboard({
 
       {/* Header (Simple & Flat + Progressive Load Bar) */}
       <header className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white px-5 py-5 shadow-sm sm:px-7">
-
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#071B2B] text-[#B9E4E8]">
@@ -1822,16 +2326,22 @@ export default function SuperAdminDashboard({
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <StatusDistributionList
+              <StatusDistributionDonut
                 title="Documents by Status"
                 items={data.documents.byStatus}
+                colorMap={DOCUMENT_STATUS_COLORS}
+                totalLabel="dokumen"
                 emptyMessage="Belum ada dokumen aktif yang tercatat."
+                ariaLabel="Donut chart distribusi dokumen berdasarkan status"
                 animKey={animKey}
               />
-              <StatusDistributionList
+              <StatusDistributionDonut
                 title="Working Copies by Status"
                 items={data.documents.workingCopies}
+                colorMap={WORKING_COPY_STATUS_COLORS}
+                totalLabel="working copy"
                 emptyMessage="Belum ada data working copy."
+                ariaLabel="Donut chart distribusi working copy berdasarkan status"
                 animKey={animKey}
               />
             </div>
@@ -1839,7 +2349,7 @@ export default function SuperAdminDashboard({
         ) : (
           <PanelLoadingCard
             id="sa-document-ecosystem-section"
-            minHeightClass="min-h-[290px]"
+            minHeightClass="min-h-[320px]"
             title="Document Ecosystem"
             subtitle="Distribusi dokumen aktif, versi, working copies, dan status penguncian edit."
             state={getLoadingState(REVEAL_STEPS.DOCUMENT_ECOSYSTEM)}
@@ -1925,11 +2435,14 @@ export default function SuperAdminDashboard({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <StatusDistributionList
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <StatusDistributionDonut
                 title="Approval Requests"
                 items={data.approvals.requests}
+                colorMap={APPROVAL_STATUS_COLORS}
+                totalLabel="pengajuan"
                 emptyMessage="Belum ada pengajuan approval tercatat."
+                ariaLabel="Donut chart distribusi status pengajuan approval"
                 animKey={animKey}
               />
               <StatusDistributionList
@@ -1938,16 +2451,22 @@ export default function SuperAdminDashboard({
                 emptyMessage="Belum ada permintaan tanda tangan tercatat."
                 animKey={animKey}
               />
-              <StatusDistributionList
+              <StatusDistributionDonut
                 title="Signature Artifacts"
                 items={data.systemOperations.signatureArtifacts.byStatus}
+                colorMap={SIGNATURE_ARTIFACT_STATUS_COLORS}
+                totalLabel="artifact"
                 emptyMessage="Belum ada artifact tanda tangan tercatat."
+                ariaLabel="Donut chart distribusi status signature artifact"
                 animKey={animKey}
               />
-              <StatusDistributionList
+              <StatusDistributionDonut
                 title="Transactional Outbox"
                 items={data.systemOperations.transactionalOutbox}
+                colorMap={OUTBOX_STATUS_COLORS}
+                totalLabel="event"
                 emptyMessage="Belum ada event transactional outbox tercatat."
+                ariaLabel="Donut chart distribusi status transactional outbox"
                 animKey={animKey}
               />
             </div>
@@ -1955,7 +2474,7 @@ export default function SuperAdminDashboard({
         ) : (
           <PanelLoadingCard
             id="sa-approval-signature-section"
-            minHeightClass="min-h-[340px]"
+            minHeightClass="min-h-[380px]"
             title="Approval & Signature Monitoring"
             subtitle="Monitoring workflow persetujuan, permintaan tanda tangan, artifact, dan transactional outbox."
             state={getLoadingState(REVEAL_STEPS.APPROVAL_SIGNATURE)}
@@ -2176,7 +2695,7 @@ export default function SuperAdminDashboard({
                 ) : null}
               </div>
 
-              <div className="rounded-xl border border-[#EEEEEE] bg-white p-4">
+              <div className="flex h-full flex-col rounded-xl border border-[#EEEEEE] bg-white p-4">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div>
                     <h4 className="text-sm font-bold text-[#071B2B]">
@@ -2187,39 +2706,23 @@ export default function SuperAdminDashboard({
                     </p>
                   </div>
                   <span className="shrink-0 rounded-full bg-[#071B2B] px-3 py-1 text-xs font-semibold tabular-nums text-white">
-                    {formatBytes(totalDbStorageBytes)}
+                    {totalDbStorageFormatted}
                   </span>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[320px] text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#EEEEEE] text-[11px] uppercase tracking-wider text-slate-500">
-                        <th className="py-2 pl-2 pr-3 font-semibold">
-                          Kategori Penyimpanan
-                        </th>
-                        <th className="py-2 pr-2 text-right font-semibold">
-                          Ukuran
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody key={animKey} className="divide-y divide-[#EEEEEE]">
-                      {storageRows.map((row, idx) => (
-                        <tr
-                          key={row.label}
-                          style={{ animationDelay: `${idx * 35}ms` }}
-                          className="edw-sa-row-in group/row transition-all duration-150 hover:bg-[#B9E4E8]/15 hover:shadow-[inset_3px_0_0_0_#167D8D]"
-                        >
-                          <td className="py-2.5 pl-2 pr-3 font-medium text-slate-700 transition-all duration-150 group-hover/row:translate-x-0.5 group-hover/row:text-[#071B2B]">
-                            {row.label}
-                          </td>
-                          <td className="py-2.5 pr-2 text-right font-semibold tabular-nums text-[#071B2B]">
-                            {formatBytes(row.bytes)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="flex flex-1 flex-col justify-center">
+                  <DonutChart
+                    items={storageDonutData.items}
+                    totalLabel="total DB"
+                    emptyLabel="Belum ada ukuran file yang tercatat pada metadata database."
+                    ariaLabel="Donut chart agregasi ukuran file metadata database"
+                    animKey={animKey}
+                    size={164}
+                    layout="side-by-side"
+                    compact
+                    centerTotalText={totalDbStorageFormatted}
+                    compactCenter
+                  />
                 </div>
               </div>
             </div>

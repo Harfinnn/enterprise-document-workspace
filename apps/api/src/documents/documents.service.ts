@@ -7044,7 +7044,7 @@ export class DocumentsService {
         await import('@casualoffice/opendoc-viewer/node');
       let parsed: Awaited<ReturnType<typeof openDocument>> | undefined;
       try {
-        parsed = await openDocument(bytes);
+        parsed = await openDocument(bytes, { fontProvider: null });
         return parsed.text();
       } catch {
         throw new UnprocessableEntityException(

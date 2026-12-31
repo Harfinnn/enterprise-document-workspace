@@ -59,6 +59,7 @@ interface SigningWorkspaceStatus {
 interface DocumentPreviewProps {
   documentId: string;
   versionId?: string;
+  previewUrl?: string;
   signatureSnapshotRequestId?: string;
   signingRequestId?: string;
   fileName: string;
@@ -110,6 +111,7 @@ async function fingerprintArrayBuffer(value: ArrayBuffer): Promise<string> {
 export default function DocumentPreview({
   documentId,
   versionId,
+  previewUrl,
   signatureSnapshotRequestId,
   signingRequestId,
   fileName,
@@ -363,9 +365,11 @@ export default function DocumentPreview({
               : `${API_URL}/documents/${documentId}/temporary-working-copies/${temporaryCopyId}/file`
             : signatureSnapshotRequestId
               ? `${API_URL}/signature-requests/${encodeURIComponent(signatureSnapshotRequestId)}/snapshot`
-              : versionId
-                ? `${API_URL}/documents/${documentId}/versions/${versionId}/preview`
-                : null;
+              : previewUrl
+                ? previewUrl
+                : versionId
+                  ? `${API_URL}/documents/${documentId}/versions/${versionId}/preview`
+                  : null;
 
         if (!fileUrl) {
           throw new Error("Versi dokumen untuk preview tidak ditemukan.");
@@ -437,6 +441,7 @@ export default function DocumentPreview({
   }, [
     documentId,
     versionId,
+    previewUrl,
     signatureSnapshotRequestId,
     signingRequestId,
     isSigningMode,

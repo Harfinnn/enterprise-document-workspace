@@ -43,6 +43,10 @@ export class NotificationsService {
     return notification;
   }
 
+  async createNotificationWithResult(params: CreateNotificationParams) {
+    return this.createNotificationWithStatus(params);
+  }
+
   async createNotificationsMany(
     items: CreateNotificationParams[],
   ): Promise<CreateNotificationsBatchResult> {
